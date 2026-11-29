@@ -144,6 +144,23 @@ body.staff .staffnote{display:inline!important}
    <div class="row" style="margin-top:4px"><button class="s" id="addSpread" type="button">＋ Add spread</button></div></div>
   <div class="row"><button class="p" id="saveCon">Save contract</button><button class="s hide" id="cancelCon">Cancel edit</button></div>
  </div>
+ <div class="card" id="bulkCard"><span class="big">Allocate delivered loads in bulk</span>
+  <div class="mut">Put loads already at a receival site onto a contract or a cash sale in one go. Pick the NGR and crop, tick the loads, then choose where they go.</div>
+  <div class="grid" style="margin-top:6px">
+   <label>NGR<select id="bk_ngr"></select></label>
+   <label>Crop<select id="bk_crop"></select></label>
+   <label>Show<select id="bk_show"><option value="free">Not on a contract or cash sale yet</option><option value="wh">Warehouse only</option><option value="all">All loads at receival sites</option></select></label>
+   <label>Put ticked loads on<select id="bk_to"></select></label>
+  </div>
+  <div id="bk_cash" class="hide" style="border:2px solid #2e7d32;border-radius:10px;padding:8px;margin-top:6px"><b>💵 Cash sale</b>
+   <div class="grid" style="margin-top:4px"><label>Price $/t (base)<input type="number" id="bk_price" step="0.01" inputmode="decimal" placeholder="blank = keep each load's price"></label>
+   <label>Buyer (optional)<input id="bk_buyer"></label>
+   <label>Payment basis<select id="bk_pbasis"><option value="days">Days from delivery</option><option value="eow">End of delivery week + days</option></select></label>
+   <label>Payment terms (days)<input type="number" id="bk_pdays" inputmode="numeric" placeholder="e.g. 7"></label></div></div>
+  <div id="bk_list" style="margin-top:6px"></div>
+  <div id="bk_sum" class="mut"></div>
+  <div class="row"><button class="p" id="bk_go" type="button" disabled>Allocate ticked loads</button></div>
+ </div>
  <div id="cashList"></div>
  <div id="conList"></div>
 </section>
@@ -248,7 +265,7 @@ body.staff .staffnote{display:inline!important}
 </section>
 </main>
 <script type="module">
-import {requireMember,makeDb,downloads,getScanner} from "./core.js?v=202611291017";
+import {requireMember,makeDb,downloads,getScanner} from "./core.js?v=202611291055";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const fmt=(n,d=2)=>Number(n).toLocaleString("en-AU",{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -596,7 +613,7 @@ const dfmt=x=>x.toLocaleDateString("en-AU",{day:"numeric",month:"short",year:"nu
 const clock=x=>{const n=dleft(x);return n>0?`due in ${n} day${n>1?"s":""}`:n===0?"due today":`${-n} day${n<-1?"s":""} overdue`};
 function renderCon(){
   if(!owner()){$("#conList").innerHTML="";return}
-  setTimeout(cashCard,0);
+  setTimeout(cashCard,0);setTimeout(renderBulk,0);
   $("#conList").innerHTML=C.length?C.map(c=>{const CD=allDel(),sh=shareOf(c.ngr),ours=l=>l.reduce((s,d)=>s+(valC(d,c)||0)*shareOf(c.multi?d.ngr:c.ngr)/100,0),dv=delivered(c),r=c.qty-dv,pc=Math.min(100,dv/c.qty*100),p=P["c_"+c.id],unp=CD.filter(d=>d.cid===c.id&&!d.paid),owing=unp.reduce((s,d)=>s+(valC(d,c)||0),0),pay=tdays(c)!=null?Object.entries(CD.filter(d=>d.cid===c.id&&!d.paid).reduce((o,d)=>{(o[d.date]=o[d.date]||[]).push(d);return o},{})).sort():[];
    const od=pay.filter(([dt])=>dleft(dueOf(dt,tdays(c),c.basis==="eow"))<0),odAmt=od.reduce((s,[,a])=>s+a.reduce((t,d)=>t+(valC(d,c)||0),0),0);
    return `<div class="card cr-${c.crop.replace(/\s/g,"")}"><div class="it"><b>${esc(c.no)} · ${esc(c.crop)}</b><b>${fmt(c.qty,0)} t${p!=null?` @ $${fmt(p)}`:""}</b></div>${Object.keys(SP["c_"+c.id]||{}).length?`<div class="mut">Spreads: ${Object.entries(SP["c_"+c.id]).map(([g,v])=>`${esc(g)} ${v>=0?"+":"−"}$${fmt(Math.abs(v))}`).join(" · ")}</div>`:""}
@@ -665,6 +682,47 @@ function levelsCard(){const r=levels().filter(x=>x.cap||x.left>0.005);if(!r.leng
   return `<div class="card"><span class="big">Silo &amp; bag levels</span><div class="wrap"><table><tr><th>Silo / bag</th><th>Holding</th><th>In it</th><th>Full</th></tr>`+r.map(x=>`<tr><td><b>${esc(x.site)}</b><div class="mut">${esc(x.store)}</div></td><td>${x.crops.length?esc(x.crops.join(", ")):`<span class="mut">empty</span>`}</td><td class="tn">${fmt(x.left,1)}${x.cap?` <span class="mut">of ${fmt(x.cap,0)} t</span>`:" t"}</td><td style="min-width:110px">${x.cap?`<div class="lvl"><i style="width:${Math.min(100,x.pct)}%;background:${lvlColour(x.pct)}"></i></div><b style="color:${lvlColour(x.pct)}">${fmt(x.pct,0)}%</b>${x.pct>100?" over":""}`:`<span class="mut">no capacity set</span>`}</td></tr>`).join("")+`</table></div></div>`}
 function siteHint(){const h=$("#siteHint");if(!h)return;const st=$("#f_store").value,si=$("#f_site").value;if(!si||/receival/i.test(st)||si==="__add"){h.textContent="";return}
   const x=levels().find(r=>r.store===st&&r.site===si);if(!x){h.textContent="";return}h.innerHTML=x.cap?` <b style="color:${lvlColour(x.pct)}">${fmt(x.left,1)} of ${fmt(x.cap,0)} t · ${fmt(x.pct,0)}% full</b>`:` ${fmt(x.left,1)} t in it`}
+/* bulk allocate loads at receival sites to a contract or cash sale (admin) */
+const bkTick=new Set();
+const bkLoads=()=>{const ng=$("#bk_ngr").value,cr=$("#bk_crop").value,sh=$("#bk_show").value;
+  return allDel().filter(d=>(d._out||!onFarm(d))&&d.crop===cr&&(ng==="__all"||(ng==="__none"?!d.ngr:d.ngr===ng))
+    &&(sh==="all"||(sh==="wh"?saleOf(d)==="warehouse":(!d.cid&&!d.cash)))).sort((a,b)=>(a.date||"").localeCompare(b.date||""))};
+const bkId=d=>(d._out?"o:":"")+d.id;
+function renderBulk(){if(!owner()||!$("#bk_ngr"))return;
+  const keep=(sel,html)=>{const v=sel.value;sel.innerHTML=html;if([...sel.options].some(o=>o.value===v))sel.value=v};
+  const crops=[...new Set(allDel().filter(d=>d._out||!onFarm(d)).map(d=>d.crop).filter(Boolean))].sort((a,b)=>CROPS.indexOf(a)-CROPS.indexOf(b));
+  const ngs=[...new Set(allDel().map(d=>d.ngr||""))];
+  keep($("#bk_ngr"),`<option value="__all">All NGRs</option>${NG.filter(n=>ngs.includes(n.no)).map(n=>`<option value="${esc(n.no)}">${esc(ngrLbl(n.no))}</option>`).join("")}${ngs.filter(x=>x&&!NG.some(n=>n.no===x)).map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join("")}${ngs.includes("")?`<option value="__none">No NGR</option>`:""}`);
+  keep($("#bk_crop"),crops.map(c=>`<option>${esc(c)}</option>`).join("")||`<option value="">No loads at receival sites</option>`);
+  const cr=$("#bk_crop").value;
+  keep($("#bk_to"),`<option value="">Choose…</option><option value="__cash">💵 Cash sale (no contract)</option>${C.filter(c=>c.crop===cr).map(c=>`<option value="${c.id}">Contract ${esc(c.no)} · ${esc(c.buyer||"")} · ${fmt(Math.max(0,c.qty-delivered(c)))} t left</option>`).join("")}<option value="__none">Take off contract / cash sale (back to warehouse)</option>`);
+  $("#bk_cash").classList.toggle("hide",$("#bk_to").value!=="__cash");
+  const L=bkLoads(),ids=new Set(L.map(bkId));[...bkTick].forEach(x=>{if(!ids.has(x))bkTick.delete(x)});
+  const st=d=>d.cid?`Contract ${esc((C.find(c=>c.id===d.cid)||{}).no||"?")}`:d.cash?"💵 Cash sale":saleOf(d)==="sold"?"Sold":"Warehouse";
+  $("#bk_list").innerHTML=L.length?`<div class="row" style="margin:0 0 4px"><button class="x" type="button" data-bkall="1">Tick all</button><button class="x" type="button" data-bkall="0">Untick all</button></div>
+   <div class="wrap"><table><tr><th></th><th>Date</th><th>Tonnes</th><th>Grade</th><th>Site</th><th>NGR</th><th>Now</th></tr>${L.map(d=>`<tr><td><input type="checkbox" data-bk="${bkId(d)}"${bkTick.has(bkId(d))?" checked":""} style="width:24px;height:24px"></td><td>${esc(d.date)}${d._out?`<div class="mut">out load</div>`:""}</td><td class="tn">${fmt(cleanT(d))}</td><td>${esc(d.grade||"")}</td><td>${esc(d._out?(d.dest||d.site||""):(d.site||""))}</td><td>${esc(d.ngr?ngrLbl(d.ngr):"")}</td><td>${st(d)}</td></tr>`).join("")}</table></div>`
+   :`<p class="mut">No ${esc(cr)} loads to show with these filters.</p>`;
+  bkSum()}
+function bkSum(){const L=bkLoads().filter(d=>bkTick.has(bkId(d))),t=L.reduce((a,d)=>a+cleanT(d),0),to=$("#bk_to").value,c=C.find(x=>x.id===to);
+  let w="";if(c){const left=c.qty-delivered(c)+L.filter(d=>d.cid===c.id).reduce((a,d)=>a+cleanT(d),0);if(t>left+0.005)w+=` <span class="err">· Over contract ${esc(c.no)} by ${fmt(t-left)} t</span>`;
+    if(c.ngr&&!c.multi&&L.some(d=>d.ngr&&d.ngr!==c.ngr))w+=` <span class="err">· Some loads are on a different NGR to the contract (${esc(ngrLbl(c.ngr))})</span>`}
+  $("#bk_sum").innerHTML=L.length?`<b>${L.length} load${L.length>1?"s":""} · ${fmt(t)} t ticked</b>${w}`:"Tick the loads to allocate.";
+  const b=$("#bk_go");b.disabled=!L.length||!to;b.dataset.armed="";b.textContent="Allocate ticked loads"}
+["bk_ngr","bk_crop","bk_show","bk_to"].forEach(id=>$("#"+id).addEventListener("change",renderBulk));
+$("#bk_list").addEventListener("change",e=>{const x=e.target.closest("[data-bk]");if(!x)return;x.checked?bkTick.add(x.dataset.bk):bkTick.delete(x.dataset.bk);bkSum()});
+$("#bk_list").addEventListener("click",e=>{const b=e.target.closest("[data-bkall]");if(!b)return;bkLoads().forEach(d=>b.dataset.bkall==="1"?bkTick.add(bkId(d)):bkTick.delete(bkId(d)));renderBulk()});
+$("#bk_go").addEventListener("click",async()=>{const b=$("#bk_go"),to=$("#bk_to").value,L=bkLoads().filter(d=>bkTick.has(bkId(d)));if(!L.length||!to)return;
+  const c=C.find(x=>x.id===to),price=num("#bk_price"),pd=parseInt($("#bk_pdays").value,10);
+  if(b.dataset.armed!=="1"){b.dataset.armed="1";b.textContent=`Tap again: put ${L.length} load${L.length>1?"s":""} on ${to==="__cash"?"cash sale":to==="__none"?"warehouse":"contract "+c.no}`;return}
+  b.disabled=true;b.textContent="Saving…";let ok=0,bad=0;
+  for(const d of L){const path=(d._out?"outloads/":"deliveries/")+d.id,pr=db.doc("pricing/"+pk(d));
+    const patch=to==="__cash"?{cid:null,cash:true,sale:"sold",buyer:$("#bk_buyer").value.trim()||null,pbasis:$("#bk_pbasis").value,pdays:Number.isFinite(pd)?pd:null}
+      :to==="__none"?{cid:null,cash:false,sale:"warehouse",buyer:null,pbasis:null,pdays:null}:{cid:to,cash:false,sale:"sold",buyer:null,pbasis:null,pdays:null};
+    try{await db.doc(path).update(patch);
+      if(to==="__cash"){if(price!=null)await pr.set({v:price})}else await pr.delete().catch(()=>{});ok++}catch(e){bad++}}
+  bkTick.clear();status(`${ok} load${ok!==1?"s":""} allocated${bad?` · ${bad} failed`:""}.`,!!bad);if(bad)return;
+  setTimeout(()=>status(""),4000);renderAll()});
+
 /* cash sales: payment clock (admin) */
 function cashCard(){const box=$("#cashList");if(!box)return;if(!owner()){box.innerHTML="";return}
   const all=allDel().filter(d=>d.cash),unp=all.filter(d=>!d.paid).map(d=>{const t=termsOf(d);return{d,t,x:t?dueOf(d.date,t.n,t.eow):null,v:val(d)}}).sort((a,b)=>(a.x?a.x-0:9e15)-(b.x?b.x-0:9e15)||(a.d.date||"").localeCompare(b.d.date||""));

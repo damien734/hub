@@ -190,7 +190,7 @@ body.noprice .pc{display:none!important}
 <div id="toast" class="toast" hidden></div>
 
 <script type="module">
-import {requireMember,makeDb,getScanner} from "./core.js?v=202611290359";
+import {requireMember,makeDb,getScanner} from "./core.js?v=202611290434";
 const HISTORY_EDITOR="damschneider@hotmail.com"; // only this login can edit or delete history entries
 const S={db:null,user:null,assets:null,uid:null,canEdit:false,canWrite:true,isAdmin:false,me:null,photos:{},
   machines:[],logs:[],oils:[],sel:null,tab:"overview",ready:false,names:{}};
@@ -494,10 +494,14 @@ const logTodo=l=>(l.items||[]).filter(it=>it.name&&num(it.price)==null).length;
 const logCost=l=>(l.items||[]).reduce((a,it)=>a+(itemTotal(it)||0),0);
 function itemRow(it={},prices=true){const known=!prices&&num(it.price)!=null;
   return `<div class="ir"><label class="in-name">Part / oil<input data-k="name" value="${esc(it.name||"")}" placeholder="e.g. Engine oil filter"></label>
-  <label class="in-pn">Part no.<input data-k="partNo" value="${esc(it.partNo||"")}" placeholder="e.g. 84475542"></label>
+  <label class="in-pn">${it.oilOpts?"Oil used":"Part no."}${it.opts&&it.opts.length>1?`<select data-k="partNo" data-pick>${it.opts.map(o=>`<option value="${esc(o.pn)}"${o.price!=null?` data-price="${esc(o.price)}"`:""}${o.pn===it.partNo?" selected":""}>${esc(o.pn)}${prices&&o.price!=null?" – "+money(o.price):""}</option>`).join("")}<option value="">Other / not listed</option></select>`:`<input data-k="partNo" value="${esc(it.partNo||"")}" placeholder="e.g. 84475542">`}</label>
   <label>Qty<input data-k="qty" type="number" step="any" inputmode="decimal" value="${esc(it.qty??1)}"></label>
   <label>$ each ex GST<input data-k="price" type="number" step="any" inputmode="decimal" value="${prices&&num(it.price)!=null?esc(it.price):""}" placeholder="${known?"✓ on file":"later is OK"}"${known?` data-known="${esc(it.price)}"`:""}></label>
-  <button type="button" class="btn small" data-irdel aria-label="Remove part">✕ Remove</button></div>`}
+  <button type="button" class="btn small" data-irdel aria-label="Remove part">✕ Remove</button></div>`.replace('<div class="ir">',`<div class="ir"${it.svc?` data-svc="${esc(it.svc.join(","))}"`:""}>`)}
+/* picking a different part number or oil brings its price with it */
+document.addEventListener("change",e=>{const sel=e.target.closest("select[data-pick]");if(!sel)return;const o=sel.selectedOptions[0],pr=sel.closest(".ir").querySelector('[data-k="price"]');
+  if(sel.value===""){const inp=document.createElement("input");inp.dataset.k="partNo";inp.placeholder="Type the part number or oil";sel.replaceWith(inp);inp.focus();delete pr.dataset.known;pr.placeholder="later is OK";if(S.isAdmin)pr.value="";return}
+  const v=o&&o.dataset.price!=null?o.dataset.price:null;if(pr.dataset.known!=null||!S.isAdmin){if(v!=null){pr.dataset.known=v;pr.placeholder="✓ on file"}else{delete pr.dataset.known;pr.placeholder="later is OK"}pr.value=pr.value&&S.isAdmin?pr.value:""}else pr.value=v??""});
 function itemsEditor(id,items,prices=true){return `<div class="items" id="${id}">${(items&&items.length?items:[{}]).map(it=>itemRow(it,prices)).join("")}</div>
   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px"><button type="button" class="btn small" data-iradd="${id}">＋ Add part</button><span data-irsvc="${id}"></span></div>
   <div class="note">Leave the price blank if you don't know it yet. It will be flagged <b>price to be added</b>. Qty for oil is litres; price is per litre.</div>`}
@@ -509,9 +513,18 @@ function readItems(s,id){return [...s.querySelectorAll("#"+id+" .ir")].map(r=>{c
   return {name:g("name").value.trim(),partNo:g("partNo").value.trim(),qty:num(g("qty").value)??1,price}}).filter(it=>it.name||it.partNo)
   .map(it=>({...it,name:it.name||it.partNo}))}
 /* parts for the ticked services, from the machine's service lists */
+/* part numbers listed for a filter, e.g. "CNH 84565867 ($86); Wix WL10178 ($166)", each with its own price */
+const stripMoney=v=>String(v??"").replace(/\s*\((?:[^()]*?)\$\s?[\d,.]+[^()]*\)/g,"").replace(/\$\s?[\d,.]+/g,"").replace(/\s{2,}/g," ").replace(/[\s,]+$/,"").trim();
+function partOpts(txt){return String(txt||"").split(/\s+or\s+|\s*[\n;]\s*/i).map(x=>x.trim()).filter(Boolean).map(x=>{const pm=x.match(/\$\s?([\d,]+(?:\.\d+)?)/);return {pn:stripMoney(x),price:pm?Number(pm[1].replace(/,/g,"")):null}}).filter(o=>o.pn)}
 function svcItems(m,idx){const out=[];idx.forEach(i=>{const iv=(m.intervals||[])[i];if(!iv)return;
-  serviceLines(m,iv).forEach(l=>{if(out.some(o=>o.name.toLowerCase()===l.name.toLowerCase()))return;
-    out.push({name:l.name,partNo:l.oil?l.oil.name:(l.row?noMoney(l.row.filter||"").split(/\s+or\s+|\s*[\n;]\s*/i)[0]||"":""),qty:l.q,price:l.price})})});return out}
+  serviceLines(m,iv).forEach(l=>{const had=out.find(o=>o.name.toLowerCase()===l.name.toLowerCase());if(had){had.svc.push(i);return}
+    let it={name:l.name,partNo:"",qty:l.q,price:l.price,svc:[i]};
+    if(l.isOil){const oils=[...S.oils].sort((a,b)=>(b.id===(l.row&&l.row.oilId))-(a.id===(l.row&&l.row.oilId))||oilMatches(b,l.row&&l.row.spec)-oilMatches(a,l.row&&l.row.spec)||(a.name||"").localeCompare(b.name||""));
+      if(oils.length){it.oilOpts=true;it.opts=oils.map(o=>({pn:o.name,price:num(o.price)??(o.id===(l.row&&l.row.oilId)?l.price:null)}));it.partNo=l.oil?l.oil.name:oils[0].name;if(!l.oil&&it.opts[0].price!=null)it.price=it.opts[0].price;if(it.opts.length===1)it.opts=null}
+      else it.partNo=l.row&&l.row.spec?noMoney(l.row.spec):""}
+    else if(l.row){const op=partOpts(l.row.filter);if(op.length){let d=op.findIndex(o=>o.price!=null&&l.price!=null&&Math.abs(o.price-l.price)<0.01);if(d<0)d=0;
+      it.partNo=op[d].pn;if(op.length>1)it.opts=op;it.price=l.price??op[d].price}}
+    out.push(it)})});return out}
 function itemsHtml(l){const its=(l.items||[]).filter(it=>it.name);if(!its.length)return "";
   return `<ul class="ilist">${its.map(it=>`<li><span>${esc(it.name)}${it.partNo?` <span class="mono note">${esc(noMoney(it.partNo))}</span>`:""}${num(it.qty)!=null&&num(it.qty)!==1?` <span class="note">× ${fmtNum(num(it.qty))}</span>`:""}</span>${S.isAdmin?`<span class="num">${itemTotal(it)!=null?money(itemTotal(it)):'<span class="chip todo">price to add</span>'}</span>`:(num(it.price)==null?'<span class="chip todo">price to add</span>':"")}</li>`).join("")}
   ${S.isAdmin?`<li><b>Parts total ex GST</b><b class="num">${money(logCost(l))}${logTodo(l)?" +":""}</b></li>`:""}</ul>`}
@@ -630,23 +643,25 @@ function openLog(m,type){
     </div>
     <label>What was done / what's wrong<input id="lf-title" type="text" placeholder="e.g. 500 hr service, hydraulic hose leaking at loader"></label>
     <label>Details<textarea id="lf-det" rows="3"></textarea></label>
-    <div><div style="font-weight:700;margin-bottom:4px">Parts & oils used</div>${itemsEditor("lf-items",[],true)}</div>
     <div id="lf-ivwrap" ${(type==="service"||type==="repair")&&iv.length?"":"hidden"}>
-      <div class="note" style="margin-bottom:4px">Tick the scheduled services this job covered:</div>
+      <div class="note" style="margin-bottom:4px">Tick the scheduled services this job covered. Their parts, oils and filters are added below:</div>
       <div class="checks">${iv.map((x,i)=>`<label><input type="checkbox" id="lf-iv${i}" value="${i}"> ${esc(x.task)}</label>`).join("")}</div>
     </div>
+    <div><div style="font-weight:700;margin-bottom:4px">Parts & oils used</div>${itemsEditor("lf-items",[],true)}</div>
     <div id="lf-err" class="err" hidden></div>
     <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary" id="lf-save">Save</button></div>
   </form>`);
   s.querySelector("#lf-type").addEventListener("change",e=>{s.querySelector("#lf-ivwrap").hidden=!((e.target.value==="service"||e.target.value==="repair")&&iv.length)});
   wireItems(s,"lf-items",true);
-  const svcBtn=()=>{const idx=[...s.querySelectorAll("#lf-ivwrap .checks input:checked")].map(c=>+c.value),its=svcItems(m,idx);
-    s.querySelector('[data-irsvc="lf-items"]').innerHTML=its.length?`<button type="button" class="btn small" id="lf-fill">＋ Add the ${its.length} part${its.length>1?"s":""} for the ticked service${idx.length>1?"s":""}</button>`:""};
-  s.querySelector("#lf-ivwrap").addEventListener("change",svcBtn);
-  s.addEventListener("click",e=>{if(!e.target.closest("#lf-fill"))return;const idx=[...s.querySelectorAll("#lf-ivwrap .checks input:checked")].map(c=>+c.value),box=s.querySelector("#lf-items");
-    const have=new Set(readItems(s,"lf-items").map(it=>it.name.toLowerCase()));[...box.querySelectorAll(".ir")].forEach(r=>{if(!r.querySelector('[data-k="name"]').value.trim()&&!r.querySelector('[data-k="partNo"]').value.trim())r.remove()});
-    svcItems(m,idx).filter(it=>!have.has(it.name.toLowerCase())).forEach(it=>box.insertAdjacentHTML("beforeend",itemRow(S.isAdmin?it:{...it},S.isAdmin)));
-    if(!box.children.length)box.insertAdjacentHTML("beforeend",itemRow({},true));e.target.closest("#lf-fill").remove()});
+  /* ticking a service adds its parts, oils and filters to the job; unticking takes back the ones it added */
+  s.querySelector("#lf-ivwrap").addEventListener("change",()=>{const idx=[...s.querySelectorAll("#lf-ivwrap .checks input:checked")].map(c=>+c.value),box=s.querySelector("#lf-items");
+    box.querySelectorAll(".ir[data-svc]").forEach(r=>{if(!r.dataset.svc.split(",").some(x=>idx.includes(+x)))r.remove()});
+    const rowsBy=n=>[...box.querySelectorAll(".ir")].find(r=>r.querySelector('[data-k="name"]').value.trim().toLowerCase()===n);
+    [...box.querySelectorAll(".ir")].forEach(r=>{if(!r.dataset.svc&&!r.querySelector('[data-k="name"]').value.trim()&&!r.querySelector('[data-k="partNo"]').value.trim())r.remove()});
+    let added=0;svcItems(m,idx).forEach(it=>{const ex=rowsBy(it.name.toLowerCase());if(ex){if(ex.dataset.svc)ex.dataset.svc=it.svc.join(",");return}
+      box.insertAdjacentHTML("beforeend",itemRow(it,S.isAdmin));added++});
+    if(!box.children.length)box.insertAdjacentHTML("beforeend",itemRow({},true));
+    s.querySelector('[data-irsvc="lf-items"]').innerHTML=added?`<span class="note">✓ Added ${added} part${added>1?"s":""} from the ticked service${idx.length>1?"s":""}. Check the qty and remove anything you didn't use.</span>`:""});
   s.querySelector("#logForm").addEventListener("submit",async e=>{
     e.preventDefault();const btn=s.querySelector("#lf-save");
     const ty0=s.querySelector("#lf-type").value;

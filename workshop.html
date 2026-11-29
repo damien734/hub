@@ -130,6 +130,11 @@ td.mono{font-family:var(--mono);font-size:.85rem}
 .man{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;border:2px solid var(--line);border-radius:10px;margin-bottom:8px}
 .man a{color:var(--accent);font-weight:700;overflow-wrap:anywhere}
 .man .kind{font-size:.8rem;color:var(--muted)}
+.items{display:grid;gap:6px}.items .ir{display:grid;gap:6px;grid-template-columns:minmax(0,2fr) minmax(0,1.5fr) 70px 110px auto;align-items:end}
+.items .ir label{font-size:.8rem}.items .hd{font-size:.8rem;color:var(--muted,#666);font-weight:700}
+@media (max-width:560px){.items .ir{grid-template-columns:1fr 1fr;padding-bottom:8px;border-bottom:2px dashed var(--line)}.items .ir .in-name,.items .ir .in-pn{grid-column:1/-1}.items .ir [data-irdel]{grid-column:1/-1;justify-self:end}.items .hd{display:none}}
+.chip.todo{color:#8a5a00;background:#fff1cc}.chip.todo::before{display:none}
+.ilist{margin:4px 0 0;padding:0;list-style:none;font-size:.92rem}.ilist li{display:flex;justify-content:space-between;gap:8px;border-top:1px dashed var(--line);padding:2px 0}
 .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
 label{display:flex;flex-direction:column;gap:3px;font-size:.85rem;font-weight:600;color:var(--muted)}
 .sheet{position:fixed;inset:0;background:color-mix(in srgb,var(--ink) 45%,transparent);display:flex;align-items:flex-start;justify-content:center;overflow-y:auto;padding:max(24px,env(safe-area-inset-top,0px)) max(12px,env(safe-area-inset-right,0px)) 24px max(12px,env(safe-area-inset-left,0px));z-index:20}
@@ -162,6 +167,7 @@ body.noprice .pc{display:none!important}
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       <button class="btn ghost" id="oilsBtn" hidden>Farm oils</button>
+      <button class="btn ghost" id="costBtn" hidden>Cost report</button>
       <button class="btn ghost" id="slBtn">Shopping list</button>
       <button class="btn sun" id="addMachine" hidden>Add machine</button>
     </div>
@@ -184,7 +190,7 @@ body.noprice .pc{display:none!important}
 <div id="toast" class="toast" hidden></div>
 
 <script type="module">
-import {requireMember,makeDb,getScanner} from "./core.js?v=202611270834";
+import {requireMember,makeDb,getScanner} from "./core.js?v=202611290359";
 const HISTORY_EDITOR="damschneider@hotmail.com"; // only this login can edit or delete history entries
 const S={db:null,user:null,assets:null,uid:null,canEdit:false,canWrite:true,isAdmin:false,me:null,photos:{},
   machines:[],logs:[],oils:[],sel:null,tab:"overview",ready:false,names:{}};
@@ -411,7 +417,8 @@ function renderTab(m){
       <span class="ttl">${esc(l.title)}${l.reading!=null&&l.reading!==""?` <span class="note num">@ ${fmtNum(num(l.reading))} ${mainLabel(m)}</span>`:""}${m2(m)&&l.reading2!=null&&l.reading2!==""?` <span class="note num">· ${fmtNum(num(l.reading2))} ${esc(m2(m).toLowerCase())} hrs</span>`:""}</span>
       <span class="type ${esc(l.type)}">${l.type==="issue"?(l.resolved?"Fixed":"Problem"):esc(l.type)}</span>
       ${l.details?`<div class="det">${esc(l.details)}</div>`:""}
-      ${l.parts?`<div class="det"><span class="note">Parts:</span> ${esc(l.parts)}</div>`:""}
+      ${(l.items||[]).length?`<div class="det">${itemsHtml(l)}</div>`:l.parts?`<div class="det"><span class="note">Parts:</span> ${esc(noMoney(l.parts))}</div>`:""}
+      ${logTodo(l)&&S.canWrite?`<div style="margin-top:4px"><span class="chip todo">💲 ${logTodo(l)} price${logTodo(l)>1?"s":""} to be added</span> <button class="btn small" data-prices="${esc(l.id)}">Add prices</button></div>`:""}
       <div class="by">${l.doneBy?"Done by "+esc(l.doneBy):""}${l.byName?` · logged by ${esc(l.byName)}`:""}
         ${l.type==="issue"&&!l.resolved&&S.canWrite?` <button class="btn small" data-resolve="${esc(l.id)}">Mark fixed</button>`:""}${S.isDamo?` <button class="btn small" data-editlog="${esc(l.id)}">Edit</button>`:""}</div>
       </div>`).join("")}</div>`:`<div class="empty">No jobs logged yet.</div>`;
@@ -447,6 +454,7 @@ $("#detail").addEventListener("click",async e=>{
     try{await S.db.doc("machines/"+mm.id).update({partsList:list});toast("Part removed")}catch(err){pd.disabled=false;writeFail(err)}return}
   const a=e.target.closest("[data-act]");const m=S.machines.find(x=>x.id===S.sel);
   if(a&&m){if(a.dataset.act==="edit")openEditor(m);else openLog(m,a.dataset.act==="issue"?"issue":"service");return}
+  const pz=e.target.closest("[data-prices]");if(pz&&S.canWrite){const l=S.logs.find(x=>x.id===pz.dataset.prices),mm2=S.machines.find(x=>x.id===S.sel);if(l&&mm2)openPrices(mm2,l);return}
   const el=e.target.closest("[data-editlog]");if(el&&S.isDamo){const l=S.logs.find(x=>x.id===el.dataset.editlog),mm2=S.machines.find(x=>x.id===S.sel);if(l&&mm2)editLog(mm2,l);return}
   const r=e.target.closest("[data-resolve]");
   if(r){r.disabled=true;try{await S.db.doc("logs/"+r.dataset.resolve).update({resolved:true,resolvedDate:today()});toast("Marked fixed")}catch(err){r.disabled=false;writeFail(err)}}
@@ -479,6 +487,132 @@ function sheet(html){$("#sheetHost").innerHTML=`<div class="sheet"><div class="p
 function closeSheet(){$("#sheetHost").innerHTML=""}
 document.addEventListener("keydown",e=>{if(e.key==="Escape")closeSheet()});
 
+/* ---------- parts & oils used on a job: itemised with part numbers and prices ---------- */
+// Staff can enter prices; after saving only admins see them. A blank price is flagged "price to be added".
+const itemTotal=it=>{const p=num(it.price),q=num(it.qty);return p==null?null:p*(q==null?1:q)};
+const logTodo=l=>(l.items||[]).filter(it=>it.name&&num(it.price)==null).length;
+const logCost=l=>(l.items||[]).reduce((a,it)=>a+(itemTotal(it)||0),0);
+function itemRow(it={},prices=true){const known=!prices&&num(it.price)!=null;
+  return `<div class="ir"><label class="in-name">Part / oil<input data-k="name" value="${esc(it.name||"")}" placeholder="e.g. Engine oil filter"></label>
+  <label class="in-pn">Part no.<input data-k="partNo" value="${esc(it.partNo||"")}" placeholder="e.g. 84475542"></label>
+  <label>Qty<input data-k="qty" type="number" step="any" inputmode="decimal" value="${esc(it.qty??1)}"></label>
+  <label>$ each ex GST<input data-k="price" type="number" step="any" inputmode="decimal" value="${prices&&num(it.price)!=null?esc(it.price):""}" placeholder="${known?"✓ on file":"later is OK"}"${known?` data-known="${esc(it.price)}"`:""}></label>
+  <button type="button" class="btn small" data-irdel aria-label="Remove part">✕ Remove</button></div>`}
+function itemsEditor(id,items,prices=true){return `<div class="items" id="${id}">${(items&&items.length?items:[{}]).map(it=>itemRow(it,prices)).join("")}</div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px"><button type="button" class="btn small" data-iradd="${id}">＋ Add part</button><span data-irsvc="${id}"></span></div>
+  <div class="note">Leave the price blank if you don't know it yet. It will be flagged <b>price to be added</b>. Qty for oil is litres; price is per litre.</div>`}
+function wireItems(s,id,prices=true){const box=s.querySelector("#"+id);
+  s.addEventListener("click",e=>{if(e.target.closest(`[data-iradd="${id}"]`)){box.insertAdjacentHTML("beforeend",itemRow({},prices));box.lastElementChild.querySelector("input").focus()}
+    const d=e.target.closest("[data-irdel]");if(d&&box.contains(d)){d.closest(".ir").remove();if(!box.children.length)box.insertAdjacentHTML("beforeend",itemRow({},prices))}})}
+function readItems(s,id){return [...s.querySelectorAll("#"+id+" .ir")].map(r=>{const g=k=>r.querySelector(`[data-k="${k}"]`),pr=g("price");
+  const price=pr.value!==""?num(pr.value):(pr.dataset.known!=null?num(pr.dataset.known):null);
+  return {name:g("name").value.trim(),partNo:g("partNo").value.trim(),qty:num(g("qty").value)??1,price}}).filter(it=>it.name||it.partNo)
+  .map(it=>({...it,name:it.name||it.partNo}))}
+/* parts for the ticked services, from the machine's service lists */
+function svcItems(m,idx){const out=[];idx.forEach(i=>{const iv=(m.intervals||[])[i];if(!iv)return;
+  serviceLines(m,iv).forEach(l=>{if(out.some(o=>o.name.toLowerCase()===l.name.toLowerCase()))return;
+    out.push({name:l.name,partNo:l.oil?l.oil.name:(l.row?noMoney(l.row.filter||"").split(/\s+or\s+|\s*[\n;]\s*/i)[0]||"":""),qty:l.q,price:l.price})})});return out}
+function itemsHtml(l){const its=(l.items||[]).filter(it=>it.name);if(!its.length)return "";
+  return `<ul class="ilist">${its.map(it=>`<li><span>${esc(it.name)}${it.partNo?` <span class="mono note">${esc(noMoney(it.partNo))}</span>`:""}${num(it.qty)!=null&&num(it.qty)!==1?` <span class="note">× ${fmtNum(num(it.qty))}</span>`:""}</span>${S.isAdmin?`<span class="num">${itemTotal(it)!=null?money(itemTotal(it)):'<span class="chip todo">price to add</span>'}</span>`:(num(it.price)==null?'<span class="chip todo">price to add</span>':"")}</li>`).join("")}
+  ${S.isAdmin?`<li><b>Parts total ex GST</b><b class="num">${money(logCost(l))}${logTodo(l)?" +":""}</b></li>`:""}</ul>`}
+/* add prices later (staff and admins): only items with no price are shown */
+function openPrices(m,l){const its=l.items||[],todo=its.map((it,i)=>[it,i]).filter(([it])=>it.name&&num(it.price)==null);
+  const s=sheet(`<h2>Add missing prices</h2><div class="note">${esc(m.name)} · ${fmtDate(l.date)} · ${esc(l.title||"")}</div>
+  <form id="prForm" class="rowed" style="gap:10px">${todo.map(([it,i])=>`<label>${esc(it.name)}${it.partNo?` <span class="mono note">${esc(it.partNo)}</span>`:""}${num(it.qty)!=null&&num(it.qty)!==1?` × ${fmtNum(num(it.qty))}`:""} · $ each ex GST<input type="number" step="any" inputmode="decimal" data-pi="${i}"></label>`).join("")}
+  <div class="note">${S.isAdmin?"":"Only Damo and Carissa see prices after saving. "}Leave any you still don't know blank.</div><div id="pr-err" class="err" hidden></div>
+  <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary" id="pr-save">Save prices</button></div></form>`);
+  s.querySelector("#prForm").addEventListener("submit",async e=>{e.preventDefault();const b=s.querySelector("#pr-save");
+    const items=its.map(it=>({...it}));let n=0;s.querySelectorAll("[data-pi]").forEach(x=>{const v=num(x.value);if(v!=null){items[+x.dataset.pi].price=v;n++}});
+    if(!n){closeSheet();return}b.disabled=true;
+    try{await S.db.doc("logs/"+l.id).update({items,priceTodo:items.filter(it=>it.name&&num(it.price)==null).length,pricedBy:S.me?.name||"",pricedAt:Date.now()});closeSheet();toast(`${n} price${n>1?"s":""} saved`)}
+    catch(err){b.disabled=false;const x=s.querySelector("#pr-err");x.hidden=false;x.textContent="Couldn't save. Ask Damo to check the latest security rules are published in Firebase."}})}
+
+/* ---------- repairs & maintenance cost report (admins): on screen, PDF or Word ---------- */
+const TYPE_L={service:"Service",repair:"Repair",issue:"Problem",note:"Note"};
+function costData(mid,from,to){
+  const ms=S.machines.filter(m=>!mid||m.id===mid);
+  const rows=ms.map(m=>{const all=S.logs.filter(l=>l.machineId===m.id).sort((a,b)=>normD(a.date).localeCompare(normD(b.date))||(a.createdAt||0)-(b.createdAt||0));
+    const jobs=all.filter(l=>{const d=normD(l.date);return d>=from&&d<=to&&(l.type==="service"||l.type==="repair"||(l.items||[]).length||l.parts)});
+    const by=t=>jobs.filter(l=>(t==="service")===(l.type==="service")).reduce((a,l)=>a+logCost(l),0);
+    const rd=all.filter(l=>{const d=normD(l.date);return d>=from&&d<=to&&num(l.reading)!=null}).map(l=>num(l.reading));
+    const hrs=rd.length>1?Math.max(...rd)-Math.min(...rd):null;
+    return {m,jobs,service:by("service"),repair:by("repair"),total:jobs.reduce((a,l)=>a+logCost(l),0),todo:jobs.reduce((a,l)=>a+logTodo(l),0),loose:jobs.filter(l=>!(l.items||[]).length&&l.parts).length,hrs}}).filter(r=>r.jobs.length||mid);
+  return {rows,total:rows.reduce((a,r)=>a+r.total,0),todo:rows.reduce((a,r)=>a+r.todo,0)};
+}
+const fyStart=d=>{const y=d.getMonth()>=6?d.getFullYear():d.getFullYear()-1;return y};
+const iso=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+function periodOf(k){const n=new Date(),y=fyStart(n);
+  if(k==="fy")return [`${y}-07-01`,today()];if(k==="lfy")return [`${y-1}-07-01`,`${y}-06-30`];
+  if(k==="12m"){const a=new Date(n);a.setFullYear(a.getFullYear()-1);a.setDate(a.getDate()+1);return [iso(a),today()]}
+  if(k==="cy")return [`${n.getFullYear()}-01-01`,today()];return null}
+const unitOf=m=>m2(m)?"engine hrs":unitLabel(m.unit);
+function costLines(l){const its=(l.items||[]).filter(it=>it.name);if(its.length)return its.map(it=>({part:it.name,pn:noMoney(it.partNo||""),qty:num(it.qty)??1,each:num(it.price),line:itemTotal(it)}));
+  return [{part:l.parts?"Not itemised: "+l.parts:"No parts recorded",pn:"",qty:null,each:null,line:null,loose:true}]}
+function openCost(){
+  const s=sheet(`<h2>Repairs & maintenance costs</h2><div class="note">Parts and oils logged against each job, ex GST. Download as a PDF or Word document.</div>
+  <div class="grid2" style="margin-top:8px"><label>Machine<select id="cr-m"><option value="">All machines</option>${S.machines.map(m=>`<option value="${esc(m.id)}"${m.id===S.sel?" selected":""}>${esc(m.name)}</option>`).join("")}</select></label>
+   <label>Period<select id="cr-p"><option value="fy">This financial year</option><option value="lfy">Last financial year</option><option value="12m">Last 12 months</option><option value="cy">This calendar year</option><option value="custom">Custom dates</option></select></label>
+   <label>From<input id="cr-from" type="date"></label><label>To<input id="cr-to" type="date"></label></div>
+  <div id="cr-out" style="margin-top:10px"></div>
+  <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:10px"><button type="button" class="btn" data-close>Close</button><button type="button" class="btn" id="cr-doc">⬇ Word</button><button type="button" class="btn primary" id="cr-pdf">⬇ PDF</button></div>`);
+  const g=id=>s.querySelector("#cr-"+id);
+  const setP=()=>{const r=periodOf(g("p").value);if(r){g("from").value=r[0];g("to").value=r[1]}};
+  const draw=()=>{const R=costData(g("m").value,g("from").value||"0000",g("to").value||"9999");
+    g("out").innerHTML=R.rows.length?`<div class="tscroll"><table><thead><tr><th>Machine</th><th>Jobs</th><th>Service</th><th>Repairs</th><th>Total</th></tr></thead><tbody>
+      ${R.rows.map(r=>`<tr><td>${esc(r.m.name)}${r.todo?` <span class="chip todo">${r.todo} price${r.todo>1?"s":""} to add</span>`:""}${r.hrs?`<div class="note">${fmtNum(r.hrs)} ${esc(unitOf(r.m))} logged · ${money(r.total/r.hrs)}/${m2(r.m)||r.m.unit!=="km"?"hr":"km"}</div>`:""}</td><td class="num">${r.jobs.length}</td><td class="num">${money(r.service)}</td><td class="num">${money(r.repair)}</td><td class="num"><b>${money(r.total)}</b></td></tr>`).join("")}
+      ${R.rows.length>1?`<tr class="grp"><td colspan="4">All machines</td><td class="num">${money(R.total)}</td></tr>`:""}</tbody></table></div>
+      ${R.todo?`<div class="note" style="margin-top:6px">⚠ ${R.todo} part${R.todo>1?"s have":" has"} no price yet, so totals are short. Add them from each machine's History tab.</div>`:""}
+      ${R.rows.some(r=>r.loose)?`<div class="note">Some older jobs list parts as text only, without prices. They show as "not itemised" in the report.</div>`:""}`
+      :`<div class="empty">No jobs logged in this period.</div>`;return R};
+  g("p").addEventListener("change",()=>{setP();draw()});["m","from","to"].forEach(k=>g(k).addEventListener("change",()=>{if(k!=="m")g("p").value="custom";draw()}));
+  setP();draw();
+  const title=()=>{const m=S.machines.find(x=>x.id===g("m").value);return {mach:m?m.name:"All machines",per:`${fmtDate(g("from").value)} to ${fmtDate(g("to").value)}`,
+    file:`Gunnadoo costs - ${(m?m.name:"All machines").replace(/[^\w .-]+/g,"")} - ${g("from").value} to ${g("to").value}`}};
+  g("pdf").addEventListener("click",async e=>{const b=e.currentTarget;b.disabled=true;b.textContent="Making PDF…";
+    try{await costPdf(costData(g("m").value,g("from").value||"0000",g("to").value||"9999"),title())}catch(err){console.error(err);toast("Couldn't make the PDF. Check your internet connection and try again.")}
+    b.disabled=false;b.textContent="⬇ PDF"});
+  g("doc").addEventListener("click",()=>costDoc(costData(g("m").value,g("from").value||"0000",g("to").value||"9999"),title()));
+}
+function saveFile(name,blob){const u=URL.createObjectURL(blob),a=document.createElement("a");a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),8000)}
+const loadJs=src=>new Promise((ok,bad)=>{if(document.querySelector(`script[src="${src}"]`))return ok();const x=document.createElement("script");x.src=src;x.onload=ok;x.onerror=()=>bad(new Error("load "+src));document.head.appendChild(x)});
+const m$=v=>v==null?"":"$"+Number(v).toLocaleString("en-AU",{minimumFractionDigits:2,maximumFractionDigits:2});
+async function costPdf(R,T){
+  if(!window.jspdf){await loadJs("https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js")}
+  if(!(window.jspdf&&window.jspdf.jsPDF.API.autoTable))await loadJs("https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js");
+  const doc=new window.jspdf.jsPDF({unit:"mm",format:"a4"}),W=doc.internal.pageSize.getWidth(),G=[46,94,62];
+  doc.setFontSize(16);doc.setFont(undefined,"bold");doc.text("Gunnadoo Grain – Repairs & maintenance costs",14,16);
+  doc.setFontSize(10);doc.setFont(undefined,"normal");doc.text(`${T.mach} · ${T.per} · Prices ex GST · Printed ${fmtDate(today())}`,14,23);
+  let y=28;
+  doc.autoTable({startY:y,head:[["Machine","Jobs","Service","Repairs","Total","Prices to add"]],
+    body:[...R.rows.map(r=>[r.m.name+(r.hrs?`\n${fmtNum(r.hrs)} ${unitOf(r.m)} logged · ${m$(r.total/r.hrs)}/${m2(r.m)||r.m.unit!=="km"?"hr":"km"}`:""),r.jobs.length,m$(r.service),m$(r.repair),m$(r.total),r.todo||""]),
+      ...(R.rows.length>1?[[{content:"All machines",styles:{fontStyle:"bold"}},"","","",{content:m$(R.total),styles:{fontStyle:"bold"}},R.todo||""]]:[])],
+    headStyles:{fillColor:G},styles:{fontSize:9},columnStyles:{1:{halign:"right"},2:{halign:"right"},3:{halign:"right"},4:{halign:"right"},5:{halign:"right"}}});
+  R.rows.forEach(r=>{if(!r.jobs.length)return;y=doc.lastAutoTable.finalY+10;if(y>260){doc.addPage();y=16}
+    doc.setFontSize(12);doc.setFont(undefined,"bold");doc.text(r.m.name,14,y);doc.setFont(undefined,"normal");
+    const body=[];r.jobs.forEach(l=>{const ls=costLines(l),hr=num(l.reading)!=null?fmtNum(num(l.reading)):"";
+      ls.forEach((x,i)=>body.push(i?["","","","",x.part,x.pn,x.qty??"",m$(x.each)||(x.loose?"":"to add"),m$(x.line)]:[fmtDate(l.date),TYPE_L[l.type]||l.type,l.title||"",hr,x.part,x.pn,x.qty??"",m$(x.each)||(x.loose?"":"to add"),m$(x.line)]));
+      if(ls.length>1)body.push([{content:"Job total",colSpan:8,styles:{halign:"right",fontStyle:"italic"}},{content:m$(logCost(l))+(logTodo(l)?" +":""),styles:{fontStyle:"italic"}}])});
+    body.push([{content:`${r.m.name} total`,colSpan:8,styles:{halign:"right",fontStyle:"bold"}},{content:m$(r.total)+(r.todo?" +":""),styles:{fontStyle:"bold"}}]);
+    doc.autoTable({startY:y+3,head:[["Date","Type","Job",unitOf(r.m)==="km"?"km":"Hrs","Part / oil","Part no.","Qty","$ each","Cost"]],body,headStyles:{fillColor:G},styles:{fontSize:8,cellPadding:1.5},
+      columnStyles:{0:{cellWidth:18},1:{cellWidth:14},2:{cellWidth:34},3:{cellWidth:12,halign:"right"},6:{cellWidth:9,halign:"right"},7:{cellWidth:16,halign:"right"},8:{cellWidth:18,halign:"right"}}})});
+  if(R.todo){y=doc.lastAutoTable.finalY+8;if(y>280){doc.addPage();y=16}doc.setFontSize(9);doc.text(`${R.todo} part${R.todo>1?"s have":" has"} no price yet ("to add"), so the totals above are short by those parts.`,14,y)}
+  const pages=doc.internal.getNumberOfPages();for(let i=1;i<=pages;i++){doc.setPage(i);doc.setFontSize(8);doc.text(`Page ${i} of ${pages}`,W-14,290,{align:"right"})}
+  saveFile(T.file+".pdf",doc.output("blob"))}
+function costDoc(R,T){
+  const th=`style="background:#2e5e3e;color:#fff;border:1px solid #999;padding:4px;text-align:left"`,td=`style="border:1px solid #bbb;padding:3px"`,tr=`style="border:1px solid #bbb;padding:3px;text-align:right"`;
+  let h=`<h1 style="font-size:18pt">Gunnadoo Grain – Repairs &amp; maintenance costs</h1><p>${esc(T.mach)} · ${esc(T.per)} · Prices ex GST · Printed ${fmtDate(today())}</p>
+  <table style="border-collapse:collapse;width:100%;font-size:10pt"><tr><th ${th}>Machine</th><th ${th}>Jobs</th><th ${th}>Service</th><th ${th}>Repairs</th><th ${th}>Total</th><th ${th}>Prices to add</th></tr>
+  ${R.rows.map(r=>`<tr><td ${td}>${esc(r.m.name)}${r.hrs?`<br><span style="font-size:8pt">${fmtNum(r.hrs)} ${esc(unitOf(r.m))} logged · ${m$(r.total/r.hrs)}/${m2(r.m)||r.m.unit!=="km"?"hr":"km"}</span>`:""}</td><td ${tr}>${r.jobs.length}</td><td ${tr}>${m$(r.service)}</td><td ${tr}>${m$(r.repair)}</td><td ${tr}><b>${m$(r.total)}</b></td><td ${tr}>${r.todo||""}</td></tr>`).join("")}
+  ${R.rows.length>1?`<tr><td ${td}><b>All machines</b></td><td ${td}></td><td ${td}></td><td ${td}></td><td ${tr}><b>${m$(R.total)}</b></td><td ${tr}>${R.todo||""}</td></tr>`:""}</table>`;
+  R.rows.forEach(r=>{if(!r.jobs.length)return;h+=`<h2 style="font-size:13pt;margin-top:18pt">${esc(r.m.name)}</h2><table style="border-collapse:collapse;width:100%;font-size:9pt"><tr>${["Date","Type","Job",unitOf(r.m)==="km"?"km":"Hrs","Part / oil","Part no.","Qty","$ each","Cost"].map(x=>`<th ${th}>${x}</th>`).join("")}</tr>`;
+    r.jobs.forEach(l=>{const ls=costLines(l);ls.forEach((x,i)=>{h+=`<tr><td ${td}>${i?"":fmtDate(l.date)}</td><td ${td}>${i?"":esc(TYPE_L[l.type]||l.type)}</td><td ${td}>${i?"":esc(l.title||"")}</td><td ${tr}>${i||num(l.reading)==null?"":fmtNum(num(l.reading))}</td><td ${td}>${esc(x.part)}</td><td ${td}>${esc(x.pn)}</td><td ${tr}>${x.qty??""}</td><td ${tr}>${m$(x.each)||(x.loose?"":"to add")}</td><td ${tr}>${m$(x.line)}</td></tr>`});
+      if(ls.length>1)h+=`<tr><td ${tr} colspan="8"><i>Job total</i></td><td ${tr}><i>${m$(logCost(l))}${logTodo(l)?" +":""}</i></td></tr>`});
+    h+=`<tr><td ${tr} colspan="8"><b>${esc(r.m.name)} total</b></td><td ${tr}><b>${m$(r.total)}${r.todo?" +":""}</b></td></tr></table>`});
+  if(R.todo)h+=`<p style="font-size:9pt">${R.todo} part${R.todo>1?"s have":" has"} no price yet ("to add"), so the totals above are short by those parts.</p>`;
+  const html=`<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8"><title>${esc(T.file)}</title>
+  <style>@page Section1{size:841.9pt 595.3pt;mso-page-orientation:landscape;margin:36pt}div.Section1{page:Section1}body{font-family:Calibri,Arial,sans-serif}</style></head><body><div class="Section1">${h}</div></body></html>`;
+  saveFile(T.file+".doc",new Blob(["\ufeff",html],{type:"application/msword"}))}
+
 function openLog(m,type){
   const iv=m.intervals||[];
   const s=sheet(`<h2>${type==="issue"?"Report a problem":"Log a job"}</h2><div class="note">${esc(m.name)}</div>
@@ -496,7 +630,7 @@ function openLog(m,type){
     </div>
     <label>What was done / what's wrong<input id="lf-title" type="text" placeholder="e.g. 500 hr service, hydraulic hose leaking at loader"></label>
     <label>Details<textarea id="lf-det" rows="3"></textarea></label>
-    <label>Parts & oils used<input id="lf-parts" type="text" placeholder="e.g. Engine oil filter, 18 L 15W-40"></label>
+    <div><div style="font-weight:700;margin-bottom:4px">Parts & oils used</div>${itemsEditor("lf-items",[],true)}</div>
     <div id="lf-ivwrap" ${(type==="service"||type==="repair")&&iv.length?"":"hidden"}>
       <div class="note" style="margin-bottom:4px">Tick the scheduled services this job covered:</div>
       <div class="checks">${iv.map((x,i)=>`<label><input type="checkbox" id="lf-iv${i}" value="${i}"> ${esc(x.task)}</label>`).join("")}</div>
@@ -505,6 +639,14 @@ function openLog(m,type){
     <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary" id="lf-save">Save</button></div>
   </form>`);
   s.querySelector("#lf-type").addEventListener("change",e=>{s.querySelector("#lf-ivwrap").hidden=!((e.target.value==="service"||e.target.value==="repair")&&iv.length)});
+  wireItems(s,"lf-items",true);
+  const svcBtn=()=>{const idx=[...s.querySelectorAll("#lf-ivwrap .checks input:checked")].map(c=>+c.value),its=svcItems(m,idx);
+    s.querySelector('[data-irsvc="lf-items"]').innerHTML=its.length?`<button type="button" class="btn small" id="lf-fill">＋ Add the ${its.length} part${its.length>1?"s":""} for the ticked service${idx.length>1?"s":""}</button>`:""};
+  s.querySelector("#lf-ivwrap").addEventListener("change",svcBtn);
+  s.addEventListener("click",e=>{if(!e.target.closest("#lf-fill"))return;const idx=[...s.querySelectorAll("#lf-ivwrap .checks input:checked")].map(c=>+c.value),box=s.querySelector("#lf-items");
+    const have=new Set(readItems(s,"lf-items").map(it=>it.name.toLowerCase()));[...box.querySelectorAll(".ir")].forEach(r=>{if(!r.querySelector('[data-k="name"]').value.trim()&&!r.querySelector('[data-k="partNo"]').value.trim())r.remove()});
+    svcItems(m,idx).filter(it=>!have.has(it.name.toLowerCase())).forEach(it=>box.insertAdjacentHTML("beforeend",itemRow(S.isAdmin?it:{...it},S.isAdmin)));
+    if(!box.children.length)box.insertAdjacentHTML("beforeend",itemRow({},true));e.target.closest("#lf-fill").remove()});
   s.querySelector("#logForm").addEventListener("submit",async e=>{
     e.preventDefault();const btn=s.querySelector("#lf-save");
     const ty0=s.querySelector("#lf-type").value;
@@ -515,7 +657,8 @@ function openLog(m,type){
     btn.disabled=true;
     const ty=ty0, date=s.querySelector("#lf-date").value, rd=num(s.querySelector("#lf-reading").value), rd2El=s.querySelector("#lf-reading2"), rd2=rd2El?num(rd2El.value):null;
     const log={machineId:m.id,type:ty,date,reading:rd,title:s.querySelector("#lf-title").value.trim(),details:s.querySelector("#lf-det").value.trim(),
-      parts:s.querySelector("#lf-parts").value.trim(),doneBy:s.querySelector("#lf-by").value.trim(),by:S.uid||null,byName:S.me?.name||"",createdAt:Date.now(),resolved:false,reading2:rd2,tasks:ticked};
+      items:readItems(s,"lf-items"),doneBy:s.querySelector("#lf-by").value.trim(),by:S.uid||null,byName:S.me?.name||"",createdAt:Date.now(),resolved:false,reading2:rd2,tasks:ticked};
+    log.priceTodo=logTodo(log);log.parts=log.items.map(it=>it.name+(it.partNo?" ("+it.partNo+")":"")+(num(it.qty)!=null&&num(it.qty)!==1?" x"+it.qty:"")).join("; ");
     try{
       await S.db.collection("logs").add(log);
       const patch={};
@@ -551,7 +694,7 @@ function editLog(m,l){
     </div>
     <label>What was done / what's wrong<input id="el-title" type="text" value="${esc(l.title||"")}"></label>
     <label>Details<textarea id="el-det" rows="3">${esc(l.details||"")}</textarea></label>
-    <label>Parts & oils used<input id="el-parts" type="text" value="${esc(l.parts||"")}"></label>
+    <div><div style="font-weight:700;margin-bottom:4px">Parts & oils used</div>${l.parts&&!(l.items||[]).length?`<div class="note">Old entry: ${esc(l.parts)}</div>`:""}${itemsEditor("el-items",l.items||[],true)}</div>
     ${l.type==="issue"?`<div class="checks"><label><input type="checkbox" id="el-res"${l.resolved?" checked":""}> Fixed</label></div>`:""}
     <div id="el-ivwrap" ${(l.type==="service"||l.type==="repair")&&(m.intervals||[]).length?"":"hidden"}>
       <div class="note" style="margin-bottom:4px">Tick the scheduled services this job covered:</div>
@@ -566,14 +709,16 @@ function editLog(m,l){
   </form>`);
   const fail=()=>{const x=s.querySelector("#el-err");x.hidden=false;x.textContent="Couldn't save. Check the latest security rules are published in Firebase, then try again."};
   s.querySelector("#el-type").addEventListener("change",e=>{s.querySelector("#el-ivwrap").hidden=!((e.target.value==="service"||e.target.value==="repair")&&(m.intervals||[]).length)});
+  wireItems(s,"el-items",true);
   let armed=false;
   s.querySelector("#el-del").addEventListener("click",async e=>{const b=e.currentTarget;if(!armed){armed=true;b.textContent="Tap again to delete";return}
     b.disabled=true;try{await S.db.doc("logs/"+l.id).delete();closeSheet();toast("Entry deleted")}catch(err){b.disabled=false;fail()}});
   s.querySelector("#elForm").addEventListener("submit",async e=>{e.preventDefault();const btn=s.querySelector("#el-save");btn.disabled=true;
     const g=id=>s.querySelector("#el-"+id),ty=g("type").value,res=g("res");
     const patch={type:ty,date:g("date").value,reading:num(g("reading").value),title:g("title").value.trim(),details:g("det").value.trim(),
-      parts:g("parts").value.trim(),doneBy:g("by").value.trim(),editedBy:S.me?.name||"",editedAt:Date.now()};
+      items:readItems(s,"el-items"),doneBy:g("by").value.trim(),editedBy:S.me?.name||"",editedAt:Date.now()};
     if(g("reading2"))patch.reading2=num(g("reading2").value);
+    patch.priceTodo=logTodo(patch);if(patch.items.length)patch.parts=patch.items.map(it=>it.name+(it.partNo?" ("+it.partNo+")":"")+(num(it.qty)!=null&&num(it.qty)!==1?" x"+it.qty:"")).join("; ");
     if(ty==="issue"){const fixed=res?res.checked:!!l.resolved;patch.resolved=fixed;if(fixed&&!l.resolvedDate)patch.resolvedDate=today()}
     const doneIdx=(ty==="service"||ty==="repair")?[...s.querySelectorAll("#el-ivwrap .checks input:checked")].map(c=>+c.value):[];
     patch.tasks=doneIdx.map(i=>((m.intervals||[])[i]||{}).task).filter(Boolean);
@@ -758,6 +903,7 @@ function openOils(){
     catch(err){btn.disabled=false;const el=s.querySelector("#oil-err");el.hidden=false;el.textContent="Couldn't save the oils. Check your connection and try again."}});
 }
 $("#oilsBtn").addEventListener("click",openOils);
+$("#costBtn").addEventListener("click",()=>{if(S.isAdmin)openCost()});
 const LABEL_PROMPT='This is a photo of an oil, lubricant or coolant container label on an Australian farm. Read the label and reply with only a JSON object: {"name": brand and product name as printed, e.g. "Penrite Heavy Duty Diesel 15W-40", "type": exactly one of "Engine oil", "Transmission & hydraulic", "Gear oil", "Coolant", "Grease", "Other", "grade": the viscosity or ISO grade only, e.g. "15W-40", "80W-90", "46" ("" if none), "specs": the key specifications and OEM approvals printed, comma separated, e.g. "API CK-4, Cummins CES 20086" ("" if none), "pack": the container size, e.g. "20 L" ("" if not shown)}. Use only what is printed on the label and leave a field as "" if you cannot read it. If the photo is not of an oil or lubricant label, reply {"name":"","grade":"","specs":"","pack":""}.';
 async function scanLabels(s){
   const smp=await getScanner();if(!smp)return;
@@ -825,7 +971,7 @@ async function addVideos(){
     const n=S.machines.length,a=S.machines.filter(m=>machineState(m).cls==="bad").length,d=S.machines.filter(m=>machineState(m).cls==="warn").length;
     $("#sub").textContent=`${n} machine${n===1?"":"s"}${a?` · ${a} need attention`:""}${d?` · ${d} service due`:""}`;
     renderList();renderDetail()}};
-  $("#oilsBtn").hidden=false;
+  $("#oilsBtn").hidden=false;$("#costBtn").hidden=!S.isAdmin;
   db.collection("oils").onSnapshot(s=>{S.oils=s.docs.map(d=>({id:d.id,...d.data()}));if(S.ready)renderDetail()},()=>{});
   db.collection("machines").onSnapshot(s=>{S.machines=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.name||"").localeCompare(b.name||""));gotM=true;done();if(S.isAdmin){splitTransPlan();addVideos()}},
     ()=>{gotM=true;done()});

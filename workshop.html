@@ -190,7 +190,7 @@ body.noprice .pc{display:none!important}
 <div id="toast" class="toast" hidden></div>
 
 <script type="module">
-import {requireMember,makeDb,getScanner} from "./core.js?v=202611301030";
+import {requireMember,makeDb,getScanner} from "./core.js?v=202611301058";
 const HISTORY_EDITOR="damschneider@hotmail.com"; // only this login can edit or delete history entries
 const S={db:null,user:null,assets:null,uid:null,canEdit:false,canWrite:true,isAdmin:false,me:null,photos:{},
   machines:[],logs:[],oils:[],sel:null,tab:"overview",ready:false,names:{}};
@@ -669,14 +669,7 @@ function openLog(m,type){
   s.querySelector("#lf-type").addEventListener("change",e=>{s.querySelector("#lf-ivwrap").hidden=!((e.target.value==="service"||e.target.value==="repair")&&iv.length)});
   wireItems(s,"lf-items",true);
   /* ticking a service adds its parts, oils and filters to the job; unticking takes back the ones it added */
-  s.querySelector("#lf-ivwrap").addEventListener("change",()=>{const idx=[...s.querySelectorAll("#lf-ivwrap .checks input:checked")].map(c=>+c.value),box=s.querySelector("#lf-items");
-    box.querySelectorAll(".ir[data-svc]").forEach(r=>{if(!r.dataset.svc.split(",").some(x=>idx.includes(+x)))r.remove()});
-    const rowsBy=n=>[...box.querySelectorAll(".ir")].find(r=>r.querySelector('[data-k="name"]').value.trim().toLowerCase()===n);
-    [...box.querySelectorAll(".ir")].forEach(r=>{if(!r.dataset.svc&&!r.querySelector('[data-k="name"]').value.trim()&&!r.querySelector('[data-k="partNo"]').value.trim())r.remove()});
-    let added=0;svcItems(m,idx).forEach(it=>{const ex=rowsBy(it.name.toLowerCase());if(ex){if(ex.dataset.svc)ex.dataset.svc=it.svc.join(",");return}
-      box.insertAdjacentHTML("beforeend",itemRow(it,S.isAdmin));added++});
-    if(!box.children.length)box.insertAdjacentHTML("beforeend",itemRow({},true));
-    s.querySelector('[data-irsvc="lf-items"]').innerHTML=added?`<span class="note">✓ Added ${added} part${added>1?"s":""} from the ticked service${idx.length>1?"s":""}. Check the qty and remove anything you didn't use.</span>`:""});
+  svcAutoAdd(s,m,"lf-ivwrap","lf-items");
   s.querySelector("#logForm").addEventListener("submit",async e=>{
     e.preventDefault();const btn=s.querySelector("#lf-save");
     const ty0=s.querySelector("#lf-type").value;
@@ -712,6 +705,14 @@ function applyTicks(m,doneIdx,date,rd,rd2){
 }
 
 /* ---------- edit / delete a history entry (Damo only) ---------- */
+function svcAutoAdd(s,m,wrap,itemsId){s.querySelector("#"+wrap).addEventListener("change",()=>{const idx=[...s.querySelectorAll("#"+wrap+" .checks input:checked")].map(c=>+c.value),box=s.querySelector("#"+itemsId);
+    box.querySelectorAll(".ir[data-svc]").forEach(r=>{if(!r.dataset.svc.split(",").some(x=>idx.includes(+x)))r.remove()});
+    const rowsBy=n=>[...box.querySelectorAll(".ir")].find(r=>r.querySelector('[data-k="name"]').value.trim().toLowerCase()===n);
+    [...box.querySelectorAll(".ir")].forEach(r=>{if(!r.dataset.svc&&!r.querySelector('[data-k="name"]').value.trim()&&!r.querySelector('[data-k="partNo"]').value.trim())r.remove()});
+    let added=0;svcItems(m,idx).forEach(it=>{const ex=rowsBy(it.name.toLowerCase());if(ex){if(ex.dataset.svc)ex.dataset.svc=it.svc.join(",");return}
+      box.insertAdjacentHTML("beforeend",itemRow(it,S.isAdmin));added++});
+    if(!box.children.length)box.insertAdjacentHTML("beforeend",itemRow({},true));
+    s.querySelector(`[data-irsvc="${itemsId}"]`).innerHTML=added?`<span class="note">✓ Added ${added} part${added>1?"s":""} from the ticked service${idx.length>1?"s":""}. Check the qty and remove anything you didn't use.</span>`:""});}
 function editLog(m,l){
   const s=sheet(`<h2>Edit history entry</h2><div class="note">${esc(m.name)}</div>
   <form id="elForm" class="rowed" style="gap:10px">
@@ -724,13 +725,13 @@ function editLog(m,l){
     </div>
     <label>What was done / what's wrong<input id="el-title" type="text" value="${esc(l.title||"")}"></label>
     <label>Details<textarea id="el-det" rows="3">${esc(l.details||"")}</textarea></label>
-    <div><div style="font-weight:700;margin-bottom:4px">Parts & oils used</div>${l.parts&&!(l.items||[]).length?`<div class="note">Old entry: ${esc(l.parts)}</div>`:""}${itemsEditor("el-items",l.items||[],true)}</div>
-    ${l.type==="issue"?`<div class="checks"><label><input type="checkbox" id="el-res"${l.resolved?" checked":""}> Fixed</label></div>`:""}
     <div id="el-ivwrap" ${(l.type==="service"||l.type==="repair")&&(m.intervals||[]).length?"":"hidden"}>
-      <div class="note" style="margin-bottom:4px">Tick the scheduled services this job covered:</div>
+      <div class="note" style="margin-bottom:4px">Tick the scheduled services this job covered. Ticking one adds its parts, oils and filters below:</div>
       <div class="checks">${(m.intervals||[]).map((x,i)=>`<label><input type="checkbox" value="${i}"${(l.tasks||[]).includes(x.task)?" checked":""}> ${esc(x.task)}</label>`).join("")}</div>
       <div class="note" style="margin-top:4px">Ticking a service sets it as done at this entry's date and hours, unless it has been done more recently.</div>
     </div>
+    <div><div style="font-weight:700;margin-bottom:4px">Parts & oils used</div>${l.parts&&!(l.items||[]).length?`<div class="note">Old entry: ${esc(l.parts)}</div>`:""}${itemsEditor("el-items",l.items||[],true)}</div>
+    ${l.type==="issue"?`<div class="checks"><label><input type="checkbox" id="el-res"${l.resolved?" checked":""}> Fixed</label></div>`:""}
     <div id="el-err" class="err" hidden></div>
     <div style="display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap">
       <button type="button" class="btn" id="el-del">Delete entry</button>
@@ -739,7 +740,7 @@ function editLog(m,l){
   </form>`);
   const fail=()=>{const x=s.querySelector("#el-err");x.hidden=false;x.textContent="Couldn't save. Check the latest security rules are published in Firebase, then try again."};
   s.querySelector("#el-type").addEventListener("change",e=>{s.querySelector("#el-ivwrap").hidden=!((e.target.value==="service"||e.target.value==="repair")&&(m.intervals||[]).length)});
-  wireItems(s,"el-items",true);
+  wireItems(s,"el-items",true);svcAutoAdd(s,m,"el-ivwrap","el-items");
   let armed=false;
   s.querySelector("#el-del").addEventListener("click",async e=>{const b=e.currentTarget;if(!armed){armed=true;b.textContent="Tap again to delete";return}
     b.disabled=true;try{await S.db.doc("logs/"+l.id).delete();closeSheet();toast("Entry deleted")}catch(err){b.disabled=false;fail()}});

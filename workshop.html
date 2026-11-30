@@ -190,7 +190,7 @@ body.noprice .pc{display:none!important}
 <div id="toast" class="toast" hidden></div>
 
 <script type="module">
-import {requireMember,makeDb,getScanner} from "./core.js?v=202611300803";
+import {requireMember,makeDb,getScanner} from "./core.js?v=202611301030";
 const HISTORY_EDITOR="damschneider@hotmail.com"; // only this login can edit or delete history entries
 const S={db:null,user:null,assets:null,uid:null,canEdit:false,canWrite:true,isAdmin:false,me:null,photos:{},
   machines:[],logs:[],oils:[],sel:null,tab:"overview",ready:false,names:{}};
@@ -387,6 +387,14 @@ function openShopping(){
   });
 }
 $("#slBtn").addEventListener("click",openShopping);
+/* jobs logged before parts were itemised only have a text note, e.g. "Cummins 3966844 or NSK BD35-12OU8A" or
+   "Hydraulic oil 82 L, both hydraulic filters": split it into parts, skip oils (litres), and when a piece is only
+   part numbers use the job title as the part name */
+function oldParts(l){if(!l.parts)return [];return String(l.parts).split(/\s*[;,\n]\s*/).map(x=>x.trim()).filter(Boolean).map(seg=>{
+    const pm=seg.match(/\$\s?([\d,]+(?:\.\d+)?)/),price=pm?Number(pm[1].replace(/,/g,"")):null,txt=stripMoney(seg).replace(/^[\s$,.-]+|[\s$,.-]+$/g,"");
+    if(!txt||/\b\d+(\.\d+)?\s?(l|lt|ltr|litres?|liters?)\b/i.test(txt))return null;
+    const words=txt.split(/\s+or\s+|\s+/i).filter(w=>!/^or$/i.test(w)),pnLike=words.length&&words.every(w=>/\d/.test(w)||/^[A-Z][A-Za-z]{1,9}$/.test(w))&&words.some(w=>/\d/.test(w)&&w.replace(/\W/g,"").length>=5);
+    return pnLike?{name:(l.title||"Part").replace(/^(new|replaced?|fitted)\s+/i,"").replace(/^./,c=>c.toUpperCase()),partNo:txt,qty:1,price}:{name:txt.replace(/^./,c=>c.toUpperCase()),partNo:"",qty:1,price}}).filter(Boolean)}
 function partRow(name,nums,price,notes,i){
   return `<tr data-ptxt="${esc(String((name||"")+" "+(nums||"")+" "+(notes||"")).toLowerCase())}"><td>${esc(name)}</td><td class="mono">${partList(nums)||'<span class="note">—</span>'}</td><td class="num pc">${price!=null?money(price):"—"}</td><td class="note">${esc(noMoney(notes))}</td>${S.canEdit?`<td>${i>=0?`<button type="button" class="btn small" data-pdel="${i}">Remove</button>`:""}</td>`:""}</tr>`}
 const noMoney=v=>S.isAdmin?String(v??""):String(v??"").replace(/\s*\((?:[^()]*?)\$\s?[\d,.]+[^()]*\)/g,"").replace(/\$\s?[\d,.]+/g,"").replace(/\s{2,}/g," ").trim();
@@ -426,8 +434,8 @@ function renderTab(m){
     const svc=(m.fluids||[]).filter(f=>f.per!=="L"&&(f.filter||f.system)),extra=m.partsList||[];
     /* parts used on logged services and repairs, kept here automatically (oils and the regular service parts above are left out) */
     const known=new Set([...(m.fluids||[]).map(f=>(f.system||"").toLowerCase()),...extra.map(p=>(p.name||"").toLowerCase())]),rp={};
-    S.logs.filter(l=>l.machineId===m.id&&(l.type==="service"||l.type==="repair"||l.type==="issue")).sort((x,y)=>normD(x.date).localeCompare(normD(y.date))).forEach(l=>(l.items||[]).forEach(it=>{
-      const nm=(it.name||"").trim();if(!nm||known.has(nm.toLowerCase()))return;const k=nm.toLowerCase()+"|"+(it.partNo||"").trim().toLowerCase(),r=rp[k]=rp[k]||{name:nm,pn:(it.partNo||"").trim(),n:0,price:null,last:"",job:""};
+    S.logs.filter(l=>l.machineId===m.id&&(l.type==="service"||l.type==="repair"||l.type==="issue")).sort((x,y)=>normD(x.date).localeCompare(normD(y.date))).forEach(l=>((l.items||[]).length?l.items:oldParts(l)).forEach(it=>{
+      const nm=(it.name||"").trim();if(!nm||known.has(nm.toLowerCase()))return;let k=nm.toLowerCase()+"|"+(it.partNo||"").trim().toLowerCase();if(!(it.partNo||"").trim()){const same=Object.keys(rp).find(x=>x.startsWith(nm.toLowerCase()+"|"));if(same)k=same}else if(rp[nm.toLowerCase()+"|"]){rp[k]={...rp[nm.toLowerCase()+"|"],pn:(it.partNo||"").trim()};delete rp[nm.toLowerCase()+"|"]}const r=rp[k]=rp[k]||{name:nm,pn:(it.partNo||"").trim(),n:0,price:null,last:"",job:""};
       r.n+=num(it.qty)??1;if(num(it.price)!=null)r.price=num(it.price);r.last=l.date;r.job=l.title||""}));
     const rep=Object.values(rp).sort((x,y)=>normD(y.last).localeCompare(normD(x.last)));
     b.innerHTML=`<div class="filters" style="margin-bottom:10px"><input id="pq" type="search" placeholder="Search parts or part numbers" aria-label="Search parts"></div>

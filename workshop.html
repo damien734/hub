@@ -190,7 +190,7 @@ body.noprice .pc{display:none!important}
 <div id="toast" class="toast" hidden></div>
 
 <script type="module">
-import {requireMember,makeDb,getScanner} from "./core.js?v=202611300753";
+import {requireMember,makeDb,getScanner} from "./core.js?v=202611300803";
 const HISTORY_EDITOR="damschneider@hotmail.com"; // only this login can edit or delete history entries
 const S={db:null,user:null,assets:null,uid:null,canEdit:false,canWrite:true,isAdmin:false,me:null,photos:{},
   machines:[],logs:[],oils:[],sel:null,tab:"overview",ready:false,names:{}};
@@ -424,10 +424,17 @@ function renderTab(m){
       </div>`).join("")}</div>`:`<div class="empty">No jobs logged yet.</div>`;
   } else if(S.tab==="parts"){
     const svc=(m.fluids||[]).filter(f=>f.per!=="L"&&(f.filter||f.system)),extra=m.partsList||[];
+    /* parts used on logged services and repairs, kept here automatically (oils and the regular service parts above are left out) */
+    const known=new Set([...(m.fluids||[]).map(f=>(f.system||"").toLowerCase()),...extra.map(p=>(p.name||"").toLowerCase())]),rp={};
+    S.logs.filter(l=>l.machineId===m.id&&(l.type==="service"||l.type==="repair"||l.type==="issue")).sort((x,y)=>normD(x.date).localeCompare(normD(y.date))).forEach(l=>(l.items||[]).forEach(it=>{
+      const nm=(it.name||"").trim();if(!nm||known.has(nm.toLowerCase()))return;const k=nm.toLowerCase()+"|"+(it.partNo||"").trim().toLowerCase(),r=rp[k]=rp[k]||{name:nm,pn:(it.partNo||"").trim(),n:0,price:null,last:"",job:""};
+      r.n+=num(it.qty)??1;if(num(it.price)!=null)r.price=num(it.price);r.last=l.date;r.job=l.title||""}));
+    const rep=Object.values(rp).sort((x,y)=>normD(y.last).localeCompare(normD(x.last)));
     b.innerHTML=`<div class="filters" style="margin-bottom:10px"><input id="pq" type="search" placeholder="Search parts or part numbers" aria-label="Search parts"></div>
-    ${svc.length||extra.length?`<div class="tscroll"><table><thead><tr><th>Part</th><th>Part numbers</th><th class="pc">Price ex GST</th><th>Notes</th>${S.canEdit?"<th></th>":""}</tr></thead><tbody>
+    ${svc.length||extra.length||rep.length?`<div class="tscroll"><table><thead><tr><th>Part</th><th>Part numbers</th><th class="pc">Price ex GST</th><th>Notes</th>${S.canEdit?"<th></th>":""}</tr></thead><tbody>
       ${svc.length?`<tr class="grp"><td colspan="${S.canEdit?5:4}">Service parts (filters, belts)</td></tr>`+svc.map(f=>partRow(f.system,f.filter,rowPrice(f),f.spec||"",-1)).join(""):""}
       ${extra.length?`<tr class="grp"><td colspan="${S.canEdit?5:4}">Other parts</td></tr>`+extra.map((p,i)=>partRow(p.name,p.numbers,num(p.price),[p.notes,p.added?"added "+fmtDate(p.added):""].filter(Boolean).join(" · "),i)).join(""):""}
+      ${rep.length?`<tr class="grp"><td colspan="${S.canEdit?5:4}">Repair parts (from logged jobs)</td></tr>`+rep.map(r=>partRow(r.name,r.pn,r.price,[`used ${fmtNum(r.n)}× · last ${fmtDate(r.last)}`,r.job].filter(Boolean).join(" · "),-1)).join(""):""}
     </tbody></table></div>`:`<div class="empty">No parts listed yet.</div>`}
     ${S.canWrite?`<form id="padd" style="margin-top:14px;display:flex;flex-direction:column;gap:8px;border:2px dashed var(--line);border-radius:10px;padding:12px"><h3 class="sec">Add a part</h3><div class="grid2"><label>Part<input id="pa-name" required placeholder="e.g. Shaker bearing"></label><label>Part numbers<input id="pa-nums" placeholder="e.g. CNH 123456; SKF 6207-2RS"></label><label class="pc">Price ex GST<input id="pa-price" type="number" step="any" inputmode="decimal"></label><label>Notes<input id="pa-notes" placeholder="Where it fits, supplier"></label></div><div style="display:flex;justify-content:flex-end"><button class="btn primary" id="pa-save">Add part</button></div><div class="note">Filters and belts used in services are edited under Edit details.</div></form>`:""}`;
   } else if(S.tab==="videos"){

@@ -235,9 +235,9 @@ body.staff .staffnote{display:inline!important}
   </div>
   <div class="card">
    <span class="big">Silos &amp; bags</span>
-   <p class="mut">Add your silos and grain bags. For silos put in the size in cubic metres and the tonnes are worked out from the grain in it. For bags (or if you know it) put in tonnes. Everyone sees how full each one is on the Silos tab.</p>
+   <p class="mut">Add your silos and grain bags. For silos put in the size in cubic metres and the tonnes are worked out from the grain in it. Grain bags need nothing – their size is what gets put in, and the app shows what's left as you unload. Everyone sees how full each one is on the Silos tab.</p>
    <div id="capMgr"></div>
-   <div class="grid"><label>Type<select id="cap_store"></select></label><label>Name<input id="cap_name" placeholder="e.g. Silo 3"></label><label>Size (m³)<input id="cap_m3" type="number" step="any" inputmode="decimal" placeholder="e.g. 33"></label><label>or Capacity (t)<input id="cap_t" type="number" step="1" inputmode="decimal" placeholder="for bags"></label></div>
+   <div class="grid"><label>Type<select id="cap_store"></select></label><label>Name<input id="cap_name" placeholder="e.g. Silo 3"></label><label id="cap_m3l">Size (m³)<input id="cap_m3" type="number" step="any" inputmode="decimal" placeholder="e.g. 33"></label><label id="cap_tl">or Capacity (t)<input id="cap_t" type="number" step="1" inputmode="decimal" placeholder="if known"></label></div>
    <div class="row"><button class="s" id="cap_add">Add silo / bag</button></div>
   </div>
   <div class="card">
@@ -273,7 +273,7 @@ body.staff .staffnote{display:inline!important}
 </section>
 </main>
 <script type="module">
-import {requireMember,makeDb,downloads,getScanner} from "./core.js?v=202612031236";
+import {requireMember,makeDb,downloads,getScanner} from "./core.js?v=202612032328";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const fmt=(n,d=2)=>Number(n).toLocaleString("en-AU",{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -681,6 +681,7 @@ function stockCard(rows,title){if(!rows.length)return `<p class="mut">Nothing st
 let editO=null;
 /* silo / bag fill levels (capacity set by admins; shown to everyone) */
 const capKey=(st,si)=>st+"|"+si;
+const isBag=st=>/bag/i.test(st||"");
 const farmStores=()=>L.stores.filter(x=>!/receival/i.test(x));
 /* bulk density, tonnes per cubic metre (approximate, editable by admins). A test weight (TWT) of 78 kg/hL = 0.78 t/m3. */
 const DENS0={Wheat:0.80,Barley:0.65,Canola:0.68,"Faba Beans":0.80,Lupins:0.77,Oats:0.50,Chickpeas:0.77,Lentils:0.80,Peas:0.78};
@@ -691,16 +692,22 @@ function twtOf(store,site,crop){const a=[...D.filter(d=>onFarm(d)&&d.store===sto
 function levels(){const st=stock(),rows=[];farmStores().forEach(store=>{const sites=[...new Set([...(L.sites[store]||[]),...st.filter(x=>x.store===store).map(x=>x.site)])].filter(Boolean);
   sites.forEach(site=>{const k=capKey(store,site),here=st.filter(x=>x.store===store&&x.site===site&&x.left>0.005),left=here.reduce((a,x)=>a+x.left,0),m3=Number(CM3[k])||0;
     const byCrop={};here.forEach(x=>byCrop[x.crop]=(byCrop[x.crop]||0)+x.left);const main=Object.keys(byCrop).sort((a,b)=>byCrop[b]-byCrop[a])[0]||null;
+    /* grain bags: the size is whatever went into the bag; only what's left matters */
+    if(isBag(store)){const inn=st.filter(x=>x.store===store&&x.site===site).reduce((a,x)=>a+x.inn,0);rows.push({store,site,left,cap:inn,bag:true,m3:0,main,crops:Object.keys(byCrop),pct:inn?left/inn*100:null});return}
     let cap=Number(CAP[k])||0,dens=null,twt=null;if(m3&&main){twt=twtOf(store,site,main);dens=twt?twt/100:densOf(main);cap=m3*dens}
     rows.push({store,site,left,cap,m3,dens,twt,main,crops:Object.keys(byCrop),pct:cap?left/cap*100:null})})});return rows}
 const lvlColour=p=>p>=95?"#c62828":p>=80?"#e09b1a":"#2e7d32";
-function levelsCard(){const r=levels().filter(x=>x.cap||x.left>0.005);if(!r.length)return "";
-  return `<div class="card"><span class="big">Silo &amp; bag levels</span><div class="wrap"><table><tr><th>Silo / bag</th><th>Holding</th><th>In it</th><th>Full</th></tr>`+r.map(x=>`<tr><td><b>${esc(x.site)}</b><div class="mut">${esc(x.store)}</div></td><td>${x.crops.length?esc(x.crops.join(", ")):`<span class="mut">empty</span>`}</td><td class="tn">${fmt(x.left,1)}${x.cap?` <span class="mut">of ${fmt(x.cap,0)} t</span>`:" t"}</td><td style="min-width:110px">${x.cap?`<div class="lvl"><i style="width:${Math.min(100,x.pct)}%;background:${lvlColour(x.pct)}"></i></div><b style="color:${lvlColour(x.pct)}">${fmt(x.pct,0)}%</b>${x.pct>100?" over":""}`:`<span class="mut">no capacity set</span>`}</td></tr>`).join("")+`</table></div></div>`}
+function levelsCard(){const r=levels().filter(x=>(x.cap&&!x.bag)||x.left>0.005);if(!r.length)return "";
+  return `<div class="card"><span class="big">Silo &amp; bag levels</span><div class="wrap"><table><tr><th>Silo / bag</th><th>Holding</th><th>In it</th><th>Full</th></tr>`+r.map(x=>`<tr><td><b>${esc(x.site)}</b><div class="mut">${esc(x.store)}</div></td><td>${x.crops.length?esc(x.crops.join(", ")):`<span class="mut">empty</span>`}</td><td class="tn">${fmt(x.left,1)}${x.bag?` t <span class="mut">left</span>`:x.cap?` <span class="mut">of ${fmt(x.cap,0)} t</span>`:" t"}</td><td style="min-width:110px">${x.bag?(x.cap?`<span class="mut">${fmt(x.pct,0)}% left of ${fmt(x.cap,1)} t</span>`:""):x.cap?`<div class="lvl"><i style="width:${Math.min(100,x.pct)}%;background:${lvlColour(x.pct)}"></i></div><b style="color:${lvlColour(x.pct)}">${fmt(x.pct,0)}%</b>${x.pct>100?" over":""}`:`<span class="mut">no capacity set</span>`}</td></tr>`).join("")+`</table></div></div>`}
 function renderSilo(){const box=$("#siloBoard");if(!box)return;const r=levels();
   if(!r.length){box.innerHTML=`<p class="mut">No silos or bags yet.${owner()?" Add them in Totals → Silos &amp; bags.":""}</p>`;return}
   const stores=[...new Set(r.map(x=>x.store))];
   box.innerHTML=stores.map(stn=>`<div class="sgrp">${esc(stn)}</div><div class="sgrid">${r.filter(x=>x.store===stn).map(x=>{const c=x.cap?lvlColour(x.pct):x.left>0.005?"#1565c0":"#9e9e9e";
     const empt=x.left<=0.005;
+    if(x.bag){const bc=empt?"#9e9e9e":"#1565c0";return `<div class="scard" style="--sc:${bc}"><div class="sn">${esc(x.site)}</div>
+      <div class="scrop">${empt?`<span class="mut">Empty${x.cap?" – all taken out":""}</span>`:esc(x.crops.join(" + "))}</div>
+      <div class="st">${fmt(x.left,1)} <small>t left${x.cap?` of ${fmt(x.cap,1)} t put in`:""}</small></div>
+      ${x.cap&&!empt?`<div class="sbar"><i style="width:${Math.min(100,x.pct)}%;background:${bc}"></i></div><div class="it"><span class="spct" style="color:${bc}">${fmt(x.pct,0)}% left</span><span><b>${fmt(x.cap-x.left,1)} t</b> taken out</span></div>`:""}</div>`}
     return `<div class="scard" style="--sc:${c}"><div class="sn">${esc(x.site)}</div>
       <div class="scrop">${empt?`<span class="mut">Empty</span>`:esc(x.crops.join(" + "))}</div>
       <div class="st">${fmt(x.left,1)} <small>t${x.cap?` of ${fmt(x.cap,0)} t`:""}</small></div>
@@ -709,7 +716,7 @@ function renderSilo(){const box=$("#siloBoard");if(!box)return;const r=levels();
       ${x.m3&&empt?`<div class="mut">Holds about ${CROPS.filter(cr=>DENS0[cr]||DENS[cr]).map(cr=>`${esc(cr)} ${fmt(x.m3*densOf(cr),0)} t`).join(" · ")}</div>`:""}
     </div>`}).join("")}</div>`).join("")}
 function siteHint(){const h=$("#siteHint");if(!h)return;const st=$("#f_store").value,si=$("#f_site").value;if(!si||/receival/i.test(st)||si==="__add"){h.textContent="";return}
-  const x=levels().find(r=>r.store===st&&r.site===si);if(!x){h.textContent="";return}h.innerHTML=x.cap?` <b style="color:${lvlColour(x.pct)}">${fmt(x.left,1)} of ${fmt(x.cap,0)} t · ${fmt(x.pct,0)}% full</b>`:` ${fmt(x.left,1)} t in it`}
+  const x=levels().find(r=>r.store===st&&r.site===si);if(!x){h.textContent="";return}h.innerHTML=x.bag?` ${fmt(x.left,1)} t in this bag`:x.cap?` <b style="color:${lvlColour(x.pct)}">${fmt(x.left,1)} of ${fmt(x.cap,0)} t · ${fmt(x.pct,0)}% full</b>`:` ${fmt(x.left,1)} t in it`}
 /* bulk allocate loads at receival sites to a contract or cash sale (admin) */
 const bkTick=new Set();
 const bkLoads=()=>{const ng=$("#bk_ngr").value,cr=$("#bk_crop").value,sh=$("#bk_show").value;
@@ -763,8 +770,9 @@ function cashCard(){const box=$("#cashList");if(!box)return;if(!owner()){box.inn
    ${unp.length>1?`<div class="row" style="margin-top:2px"><button class="x" data-paid="${unp.map(r=>pid(r.d)).join(",")}">Mark all paid</button></div>`:""}</div>`}
 $("#cashList")&&($("#cashList").onclick=async e=>{const b=e.target.closest("button");if(b)await payBtn(b)});
 let densOpen=false;document.addEventListener("toggle",e=>{if(e.target.id==="densBox")densOpen=e.target.open},true);
-function renderCap(){const sel=$("#cap_store");if(!sel)return;const cur=sel.value;sel.innerHTML=farmStores().map(x=>`<option${x===cur?" selected":""}>${esc(x)}</option>`).join("");
-  const r=levels();$("#capMgr").innerHTML=(r.length?`<div class="wrap"><table><tr><th>Silo / bag</th><th>Size (m³)</th><th>or Capacity (t)</th><th>Full</th></tr>`+r.map(x=>{const k=capKey(x.store,x.site);return `<tr><td><b>${esc(x.site)}</b><div class="mut">${esc(x.store)}</div></td><td><input type="number" step="any" inputmode="decimal" style="width:90px;min-height:40px" data-m3="${esc(k)}" value="${CM3[k]||""}" placeholder="m³"></td><td>${x.m3?`<b>${x.cap?fmt(x.cap,0)+" t":"—"}</b><div class="mut">${x.main?esc(x.main):"from m³"}</div>`:`<input type="number" step="1" inputmode="decimal" style="width:90px;min-height:40px" data-cap="${esc(k)}" value="${CAP[k]||""}">`}</td><td>${x.cap?fmt(x.pct,0)+"%":"—"}</td></tr>`}).join("")+`</table></div>`:`<p class="mut">No silos or bags yet.</p>`)
+function capForm(){const b=isBag($("#cap_store").value);$("#cap_m3l").classList.toggle("hide",b);$("#cap_tl").classList.toggle("hide",b)}
+function renderCap(){const sel=$("#cap_store");if(!sel)return;const cur=sel.value;sel.innerHTML=farmStores().map(x=>`<option${x===cur?" selected":""}>${esc(x)}</option>`).join("");capForm();
+  const r=levels();$("#capMgr").innerHTML=(r.length?`<div class="wrap"><table><tr><th>Silo / bag</th><th>Size (m³)</th><th>or Capacity (t)</th><th>Full</th></tr>`+r.map(x=>{const k=capKey(x.store,x.site);if(x.bag)return `<tr><td><b>${esc(x.site)}</b><div class="mut">${esc(x.store)}</div></td><td colspan="2"><span class="mut">Bag – size is what's put in${x.cap?` (${fmt(x.cap,1)} t)`:""}</span></td><td>${x.cap?fmt(x.left,1)+" t left":"—"}</td></tr>`;return `<tr><td><b>${esc(x.site)}</b><div class="mut">${esc(x.store)}</div></td><td><input type="number" step="any" inputmode="decimal" style="width:90px;min-height:40px" data-m3="${esc(k)}" value="${CM3[k]||""}" placeholder="m³"></td><td>${x.m3?`<b>${x.cap?fmt(x.cap,0)+" t":"—"}</b><div class="mut">${x.main?esc(x.main):"from m³"}</div>`:`<input type="number" step="1" inputmode="decimal" style="width:90px;min-height:40px" data-cap="${esc(k)}" value="${CAP[k]||""}">`}</td><td>${x.cap?fmt(x.pct,0)+"%":"—"}</td></tr>`}).join("")+`</table></div>`:`<p class="mut">No silos or bags yet.</p>`)
    +`<details id="densBox" style="margin-top:8px"${densOpen?" open":""}><summary><b>Grain weights (t per m³)</b> – used to turn m³ into tonnes</summary><p class="mut">Approximate starting figures – change them to suit. Where a load from that silo has a test weight (TWT) it's used instead: TWT 78 kg/hL = 0.78 t/m³.</p>
    <div class="grid">${[...new Set([...CROPS,...D.map(d=>d.crop).filter(Boolean)])].map(c=>`<label>${esc(c)}<input type="number" step="0.01" inputmode="decimal" data-dens="${esc(c)}" value="${DENS[c]??""}" placeholder="${fmt(DENS0[c]||0.75,2)}"></label>`).join("")}</div></details>`}
 const saveCAP=async(next,m3=CM3,dens=DENS)=>{try{await db.doc("settings/capacity").set({map:next,m3,dens});CAP=next;CM3=m3;DENS=dens;renderAll();return true}catch(e){status("Could not save capacity ("+(e.code||"error")+").",true);return false}};
@@ -773,10 +781,11 @@ $("#capMgr").onchange=async e=>{
   const dn=e.target.closest("[data-dens]");if(dn){const v=dn.value===""?null:Number(dn.value);if(v!=null&&(!isFinite(v)||v<=0||v>1.5)){status("Grain weight should be about 0.4–1.0 t per m³.",true);return}const n={...DENS};if(v)n[dn.dataset.dens]=v;else delete n[dn.dataset.dens];if(await saveCAP(CAP,CM3,n))status(`${dn.dataset.dens} weight saved.`);return}
   const i=e.target.closest("[data-cap]");if(!i)return;const v=i.value===""?null:Number(i.value);if(v!=null&&(!isFinite(v)||v<0)){status("Capacity must be a number of tonnes.",true);return}
   const next={...CAP};if(v)next[i.dataset.cap]=v;else delete next[i.dataset.cap];if(await saveCAP(next))status(`Capacity saved for ${i.dataset.cap.split("|")[1]}.`)};
-$("#cap_add").onclick=async()=>{const store=$("#cap_store").value,name=$("#cap_name").value.trim(),t=$("#cap_t").value===""?null:Number($("#cap_t").value);
+$("#cap_store").addEventListener("change",capForm);
+$("#cap_add").onclick=async()=>{const store=$("#cap_store").value,name=$("#cap_name").value.trim(),t=$("#cap_t").value===""||isBag(store)?null:Number($("#cap_t").value);
   if(!store){status("Add an on-farm storage type first (e.g. Own silo).",true);return}if(!name){status("Enter the silo or bag name.",true);return}
   L.sites[store]=L.sites[store]||[];if(!L.sites[store].includes(name))L.sites[store].push(name);await saveL();
-  const m3=$("#cap_m3").value===""?null:Number($("#cap_m3").value);
+  const m3=$("#cap_m3").value===""||isBag(store)?null:Number($("#cap_m3").value);
   if(t||m3)await saveCAP(t?{...CAP,[capKey(store,name)]:t}:CAP,m3?{...CM3,[capKey(store,name)]:m3}:CM3);$("#cap_name").value="";$("#cap_t").value="";$("#cap_m3").value="";status(`${name} added to ${store}.`);renderAll()};
 function renderOut(){$("#o_levels").innerHTML=levelsCard();renderCap();siteHint();const st=stock(),eo=editO&&O.find(x=>x.id===editO),has=st.filter(s=>s.left>0.005||(eo&&s.k===skey(eo))),cur=$("#o_src").value;
   $("#o_src").innerHTML=`<option value="">— select silo / bag —</option>`+has.map(s=>`<option value="${esc(s.k)}">${sname(s)} · ${esc(s.crop)}${s.ngr?" · NGR "+esc(ngrLbl(s.ngr)):""} · ${fmt(s.left+(eo&&s.k===skey(eo)?eo.t:0))} t left</option>`).join("");

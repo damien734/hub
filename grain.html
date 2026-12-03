@@ -20,6 +20,13 @@ main{max-width:760px;margin:0 auto;padding:12px}
 h1{font-size:20px;margin:4px 0 10px}
 .tabs{display:flex;gap:6px;margin-bottom:10px}
 .tabs button{flex:1;min-height:52px;border:1px solid var(--bd);background:var(--card);color:var(--fg);border-radius:10px;font:inherit;font-weight:700}
+.sgrp{font-size:1.05rem;font-weight:800;margin:14px 2px 6px;color:var(--mut,#666);text-transform:uppercase;letter-spacing:.04em}
+.sgrid{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(260px,1fr))}
+.scard{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:14px;border-left:10px solid var(--sc,#999)}
+.scard .sn{font-size:1.55rem;font-weight:800;line-height:1.15}.scard .scrop{font-size:1.1rem;margin-top:2px}
+.scard .st{font-size:2.3rem;font-weight:800;line-height:1.1;margin-top:8px}.scard .st small{font-size:1rem;font-weight:600;color:var(--mut,#666)}
+.scard .sbar{height:22px;border-radius:11px;background:var(--bd);overflow:hidden;margin:8px 0 4px}.scard .sbar i{display:block;height:100%}
+.scard .spct{font-size:1.4rem;font-weight:800}
 .tabs button.on{background:var(--ac);color:var(--acfg);border-color:var(--ac)}
 .card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:12px;margin-bottom:10px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:10px}
@@ -71,7 +78,7 @@ body.staff .staffnote{display:inline!important}
 <div id="pvBar" class="msg hide">Previewing the staff view. <button class="x" id="pvExit">Exit preview</button></div>
 <div id="status" class="msg hide"></div>
 <input type="hidden" id="f_name">
-<div class="tabs"><button data-tab="add" class="on">Add</button><button data-tab="del">Loads</button><button data-tab="con" class="own">Contracts</button><button data-tab="out">Out load</button><button data-tab="tot">Totals</button></div>
+<div class="tabs"><button data-tab="add" class="on">Add</button><button data-tab="del">Loads</button><button data-tab="con" class="own">Contracts</button><button data-tab="out">Out load</button><button data-tab="silo">Silos</button><button data-tab="tot">Totals</button></div>
 
 <section id="t-add">
  <div class="card">
@@ -208,6 +215,7 @@ body.staff .staffnote{display:inline!important}
  <div id="o_levels"></div><div id="o_stock"></div><div id="o_list"></div>
 </section>
 
+<section id="t-silo" class="hide"><h2 style="margin:4px 0 8px">Silos &amp; Grain Bags</h2><div id="siloBoard"></div></section>
 <section id="t-tot" class="hide">
  <div id="ngrTabs" class="seg hide"></div><div id="ngrNote" class="mut hide" style="margin:-4px 0 8px"></div>
  <div id="moneyTot" class="own"></div><div id="totals"></div><div id="levelTot"></div><div id="stockTot"></div><div id="padTot"></div>
@@ -227,9 +235,9 @@ body.staff .staffnote{display:inline!important}
   </div>
   <div class="card">
    <span class="big">Silos &amp; bags</span>
-   <p class="mut">Add your silos and grain bags and put in how many tonnes each holds. Everyone then sees how full each one is.</p>
+   <p class="mut">Add your silos and grain bags. For silos put in the size in cubic metres and the tonnes are worked out from the grain in it. For bags (or if you know it) put in tonnes. Everyone sees how full each one is on the Silos tab.</p>
    <div id="capMgr"></div>
-   <div class="grid"><label>Type<select id="cap_store"></select></label><label>Name<input id="cap_name" placeholder="e.g. Silo 3"></label><label>Capacity (t)<input id="cap_t" type="number" step="1" inputmode="decimal"></label></div>
+   <div class="grid"><label>Type<select id="cap_store"></select></label><label>Name<input id="cap_name" placeholder="e.g. Silo 3"></label><label>Size (m³)<input id="cap_m3" type="number" step="any" inputmode="decimal" placeholder="e.g. 33"></label><label>or Capacity (t)<input id="cap_t" type="number" step="1" inputmode="decimal" placeholder="for bags"></label></div>
    <div class="row"><button class="s" id="cap_add">Add silo / bag</button></div>
   </div>
   <div class="card">
@@ -265,7 +273,7 @@ body.staff .staffnote{display:inline!important}
 </section>
 </main>
 <script type="module">
-import {requireMember,makeDb,downloads,getScanner} from "./core.js?v=202611301058";
+import {requireMember,makeDb,downloads,getScanner} from "./core.js?v=202612031236";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const fmt=(n,d=2)=>Number(n).toLocaleString("en-AU",{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -273,7 +281,7 @@ const money=n=>"$"+fmt(n,0);
 const today=()=>new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10);
 const num=id=>{const v=$(id).value;return v===""?null:Number(v)};
 const CROPS=["Wheat","Canola","Barley","Faba Beans"],DEF=["Receival site","Own silo","Grain bag"],GR={Wheat:["H1","H2","APW1","AH1","ASW1","Feed"],Barley:["Malt 1","Food 1","Feed 1","Feed 2"]};
-let NG=[],totNgr="",PN={},FM=[],PC={},CAP={},NT={},PA={};
+let NG=[],totNgr="",PN={},FM=[],PC={},CAP={},CM3={},DENS={},NT={},PA={};
 const haOf=pd=>{const v=Number(PA[pd]);return v>0?v:null};
 let db=null,D=[],O=[],C=[],P={},S={oilBase:42,oilRate:1.5,weekEnd:0},L={pcrops:{},paddocks:[],stores:[...DEF],sites:{},grades:JSON.parse(JSON.stringify(GR))},editD=null,editC=null,admin=false,pv=false,myId=null,sample=null,dl=null,addKind=null,curStore="",curSite="",curGrade="",curPad="",prefilled=false;
 const owner=()=>admin&&!pv;
@@ -341,7 +349,7 @@ $("#nt_save").onclick=async()=>{const t=$("#nt_topic").value.trim();if(t&&!/^[A-
 $("#nt_test").onclick=async()=>{if(!NT.topic){status("Save a channel name first.",true);return}const ok=await ntSend("Test from Grain Tracker",["If you can read this, staff load notifications will reach this phone.","Example:","Time: "+new Date().toLocaleTimeString("en-AU",{hour:"numeric",minute:"2-digit"}),"Rego: ABC123","Weight: 32.40 t Wheat","Grade: H2 · Protein 11.5%","Moisture 10.2% · Screenings 2.1%","Location: Bag 1 · Grain bag"],["white_check_mark"]);status(ok?"Test sent. It should arrive in a few seconds.":"Couldn't reach ntfy. Check your internet and try again.",!ok)};
 function status(t,err){const e=$("#status");e.textContent=t;e.className="msg"+(err?" err":"")+(t?"":" hide")}
 function mode(){document.body.classList.toggle("staff",!owner());$("#who").textContent=($("#f_name").value?$("#f_name").value+" · ":"")+(owner()?"Owner":"Staff");$("#pvBar").classList.toggle("hide",!(admin&&pv));fillSelects();preview();renderAll()}
-function go(t){document.querySelectorAll(".tabs button").forEach(x=>x.classList.toggle("on",x.dataset.tab===t));["add","del","con","out","tot"].forEach(k=>$("#t-"+k).classList.toggle("hide",k!==t))}
+function go(t){document.querySelectorAll(".tabs button").forEach(x=>x.classList.toggle("on",x.dataset.tab===t));["add","del","con","out","silo","tot"].forEach(k=>$("#t-"+k).classList.toggle("hide",k!==t))}
 document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>go(b.dataset.tab));
 $("#pvOn").onclick=()=>{pv=true;mode();go("add")};$("#pvExit").onclick=()=>{pv=false;mode()};
 $("#c_crop").innerHTML=CROPS.map(c=>`<option>${c}</option>`).join("");
@@ -674,12 +682,32 @@ let editO=null;
 /* silo / bag fill levels (capacity set by admins; shown to everyone) */
 const capKey=(st,si)=>st+"|"+si;
 const farmStores=()=>L.stores.filter(x=>!/receival/i.test(x));
+/* bulk density, tonnes per cubic metre (approximate, editable by admins). A test weight (TWT) of 78 kg/hL = 0.78 t/m3. */
+const DENS0={Wheat:0.80,Barley:0.65,Canola:0.68,"Faba Beans":0.80,Lupins:0.77,Oats:0.50,Chickpeas:0.77,Lentils:0.80,Peas:0.78};
+const densOf=c=>Number(DENS[c])||DENS0[c]||0.75;
+/* if loads into or out of this silo have a test weight, use the tonne-weighted average */
+function twtOf(store,site,crop){const a=[...D.filter(d=>onFarm(d)&&d.store===store&&(d.site||"")===site&&d.crop===crop),...O.filter(o=>o.store===store&&(o.site||"")===site&&o.crop===crop)].filter(x=>Number(x.tw)>30&&Number(x.tw)<110);
+  const t=a.reduce((y,x)=>y+(Number(x.t)||0),0);return t?a.reduce((y,x)=>y+Number(x.tw)*(Number(x.t)||0),0)/t:null}
 function levels(){const st=stock(),rows=[];farmStores().forEach(store=>{const sites=[...new Set([...(L.sites[store]||[]),...st.filter(x=>x.store===store).map(x=>x.site)])].filter(Boolean);
-  sites.forEach(site=>{const here=st.filter(x=>x.store===store&&x.site===site&&x.left>0.005),left=here.reduce((a,x)=>a+x.left,0),cap=Number(CAP[capKey(store,site)])||0;
-    rows.push({store,site,left,cap,crops:[...new Set(here.map(x=>x.crop))],pct:cap?left/cap*100:null})})});return rows}
+  sites.forEach(site=>{const k=capKey(store,site),here=st.filter(x=>x.store===store&&x.site===site&&x.left>0.005),left=here.reduce((a,x)=>a+x.left,0),m3=Number(CM3[k])||0;
+    const byCrop={};here.forEach(x=>byCrop[x.crop]=(byCrop[x.crop]||0)+x.left);const main=Object.keys(byCrop).sort((a,b)=>byCrop[b]-byCrop[a])[0]||null;
+    let cap=Number(CAP[k])||0,dens=null,twt=null;if(m3&&main){twt=twtOf(store,site,main);dens=twt?twt/100:densOf(main);cap=m3*dens}
+    rows.push({store,site,left,cap,m3,dens,twt,main,crops:Object.keys(byCrop),pct:cap?left/cap*100:null})})});return rows}
 const lvlColour=p=>p>=95?"#c62828":p>=80?"#e09b1a":"#2e7d32";
 function levelsCard(){const r=levels().filter(x=>x.cap||x.left>0.005);if(!r.length)return "";
   return `<div class="card"><span class="big">Silo &amp; bag levels</span><div class="wrap"><table><tr><th>Silo / bag</th><th>Holding</th><th>In it</th><th>Full</th></tr>`+r.map(x=>`<tr><td><b>${esc(x.site)}</b><div class="mut">${esc(x.store)}</div></td><td>${x.crops.length?esc(x.crops.join(", ")):`<span class="mut">empty</span>`}</td><td class="tn">${fmt(x.left,1)}${x.cap?` <span class="mut">of ${fmt(x.cap,0)} t</span>`:" t"}</td><td style="min-width:110px">${x.cap?`<div class="lvl"><i style="width:${Math.min(100,x.pct)}%;background:${lvlColour(x.pct)}"></i></div><b style="color:${lvlColour(x.pct)}">${fmt(x.pct,0)}%</b>${x.pct>100?" over":""}`:`<span class="mut">no capacity set</span>`}</td></tr>`).join("")+`</table></div></div>`}
+function renderSilo(){const box=$("#siloBoard");if(!box)return;const r=levels();
+  if(!r.length){box.innerHTML=`<p class="mut">No silos or bags yet.${owner()?" Add them in Totals → Silos &amp; bags.":""}</p>`;return}
+  const stores=[...new Set(r.map(x=>x.store))];
+  box.innerHTML=stores.map(stn=>`<div class="sgrp">${esc(stn)}</div><div class="sgrid">${r.filter(x=>x.store===stn).map(x=>{const c=x.cap?lvlColour(x.pct):x.left>0.005?"#1565c0":"#9e9e9e";
+    const empt=x.left<=0.005;
+    return `<div class="scard" style="--sc:${c}"><div class="sn">${esc(x.site)}</div>
+      <div class="scrop">${empt?`<span class="mut">Empty</span>`:esc(x.crops.join(" + "))}</div>
+      <div class="st">${fmt(x.left,1)} <small>t${x.cap?` of ${fmt(x.cap,0)} t`:""}</small></div>
+      ${x.cap?`<div class="sbar"><i style="width:${Math.min(100,x.pct)}%;background:${c}"></i></div><div class="it"><span class="spct" style="color:${c}">${fmt(x.pct,0)}% full${x.pct>100?" – over!":""}</span><span><b>${fmt(Math.max(0,x.cap-x.left),1)} t</b> room</span></div>`:""}
+      <div class="mut" style="margin-top:4px">${x.m3?`${fmt(x.m3,1)} m³${x.dens?` · ${x.main} at ${fmt(x.dens,2)} t/m³${x.twt?` (TWT ${fmt(x.twt,1)})`:" (est.)"}`:""}`:x.cap?"Capacity set in tonnes":"No size set"}</div>
+      ${x.m3&&empt?`<div class="mut">Holds about ${CROPS.filter(cr=>DENS0[cr]||DENS[cr]).map(cr=>`${esc(cr)} ${fmt(x.m3*densOf(cr),0)} t`).join(" · ")}</div>`:""}
+    </div>`}).join("")}</div>`).join("")}
 function siteHint(){const h=$("#siteHint");if(!h)return;const st=$("#f_store").value,si=$("#f_site").value;if(!si||/receival/i.test(st)||si==="__add"){h.textContent="";return}
   const x=levels().find(r=>r.store===st&&r.site===si);if(!x){h.textContent="";return}h.innerHTML=x.cap?` <b style="color:${lvlColour(x.pct)}">${fmt(x.left,1)} of ${fmt(x.cap,0)} t · ${fmt(x.pct,0)}% full</b>`:` ${fmt(x.left,1)} t in it`}
 /* bulk allocate loads at receival sites to a contract or cash sale (admin) */
@@ -734,15 +762,22 @@ function cashCard(){const box=$("#cashList");if(!box)return;if(!owner()){box.inn
    ${unp.length?unp.map(({d,t,x,v})=>`<div class="it" style="border-top:1px solid var(--bd);padding-top:4px"><span>${dfmt(new Date(d.date+"T00:00:00"))} · ${esc(d.crop)} ${fmt(cleanT(d))} t${d.buyer?" · "+esc(d.buyer):""}${d._out?" · out load":""}<br>${x?`Due <b class="${dleft(x)<0?"err":""}">${dfmt(x)}</b> <span class="${dleft(x)<0?"err":""}" style="font-weight:${dleft(x)<0?800:400}">(${clock(x)})</span> · ${tlab(t)}`:`<span class="mut">No payment terms set</span>`}${v!=null?` · ≈ ${money(v)}`:` · <span class="err">no price</span>`}</span><button class="x" data-paid="${pid(d)}">Mark paid</button></div>`).join(""):`<div class="mut">All cash sales paid ✓</div>`}
    ${unp.length>1?`<div class="row" style="margin-top:2px"><button class="x" data-paid="${unp.map(r=>pid(r.d)).join(",")}">Mark all paid</button></div>`:""}</div>`}
 $("#cashList")&&($("#cashList").onclick=async e=>{const b=e.target.closest("button");if(b)await payBtn(b)});
+let densOpen=false;document.addEventListener("toggle",e=>{if(e.target.id==="densBox")densOpen=e.target.open},true);
 function renderCap(){const sel=$("#cap_store");if(!sel)return;const cur=sel.value;sel.innerHTML=farmStores().map(x=>`<option${x===cur?" selected":""}>${esc(x)}</option>`).join("");
-  const r=levels();$("#capMgr").innerHTML=r.length?`<div class="wrap"><table><tr><th>Silo / bag</th><th>Capacity (t)</th><th>Full</th></tr>`+r.map(x=>`<tr><td><b>${esc(x.site)}</b><div class="mut">${esc(x.store)}</div></td><td><input type="number" step="1" inputmode="decimal" style="width:110px;min-height:40px" data-cap="${esc(capKey(x.store,x.site))}" value="${x.cap||""}"></td><td>${x.cap?fmt(x.pct,0)+"%":"—"}</td></tr>`).join("")+`</table></div>`:`<p class="mut">No silos or bags yet.</p>`}
-const saveCAP=async next=>{try{await db.doc("settings/capacity").set({map:next});CAP=next;renderAll();return true}catch(e){status("Could not save capacity ("+(e.code||"error")+").",true);return false}};
-$("#capMgr").onchange=async e=>{const i=e.target.closest("[data-cap]");if(!i)return;const v=i.value===""?null:Number(i.value);if(v!=null&&(!isFinite(v)||v<0)){status("Capacity must be a number of tonnes.",true);return}
+  const r=levels();$("#capMgr").innerHTML=(r.length?`<div class="wrap"><table><tr><th>Silo / bag</th><th>Size (m³)</th><th>or Capacity (t)</th><th>Full</th></tr>`+r.map(x=>{const k=capKey(x.store,x.site);return `<tr><td><b>${esc(x.site)}</b><div class="mut">${esc(x.store)}</div></td><td><input type="number" step="any" inputmode="decimal" style="width:90px;min-height:40px" data-m3="${esc(k)}" value="${CM3[k]||""}" placeholder="m³"></td><td>${x.m3?`<b>${x.cap?fmt(x.cap,0)+" t":"—"}</b><div class="mut">${x.main?esc(x.main):"from m³"}</div>`:`<input type="number" step="1" inputmode="decimal" style="width:90px;min-height:40px" data-cap="${esc(k)}" value="${CAP[k]||""}">`}</td><td>${x.cap?fmt(x.pct,0)+"%":"—"}</td></tr>`}).join("")+`</table></div>`:`<p class="mut">No silos or bags yet.</p>`)
+   +`<details id="densBox" style="margin-top:8px"${densOpen?" open":""}><summary><b>Grain weights (t per m³)</b> – used to turn m³ into tonnes</summary><p class="mut">Approximate starting figures – change them to suit. Where a load from that silo has a test weight (TWT) it's used instead: TWT 78 kg/hL = 0.78 t/m³.</p>
+   <div class="grid">${[...new Set([...CROPS,...D.map(d=>d.crop).filter(Boolean)])].map(c=>`<label>${esc(c)}<input type="number" step="0.01" inputmode="decimal" data-dens="${esc(c)}" value="${DENS[c]??""}" placeholder="${fmt(DENS0[c]||0.75,2)}"></label>`).join("")}</div></details>`}
+const saveCAP=async(next,m3=CM3,dens=DENS)=>{try{await db.doc("settings/capacity").set({map:next,m3,dens});CAP=next;CM3=m3;DENS=dens;renderAll();return true}catch(e){status("Could not save capacity ("+(e.code||"error")+").",true);return false}};
+$("#capMgr").onchange=async e=>{
+  const m=e.target.closest("[data-m3]");if(m){const v=m.value===""?null:Number(m.value);if(v!=null&&(!isFinite(v)||v<0)){status("Size must be cubic metres.",true);return}const n={...CM3};if(v)n[m.dataset.m3]=v;else delete n[m.dataset.m3];if(await saveCAP(CAP,n))status(`Size saved for ${m.dataset.m3.split("|")[1]}.`);return}
+  const dn=e.target.closest("[data-dens]");if(dn){const v=dn.value===""?null:Number(dn.value);if(v!=null&&(!isFinite(v)||v<=0||v>1.5)){status("Grain weight should be about 0.4–1.0 t per m³.",true);return}const n={...DENS};if(v)n[dn.dataset.dens]=v;else delete n[dn.dataset.dens];if(await saveCAP(CAP,CM3,n))status(`${dn.dataset.dens} weight saved.`);return}
+  const i=e.target.closest("[data-cap]");if(!i)return;const v=i.value===""?null:Number(i.value);if(v!=null&&(!isFinite(v)||v<0)){status("Capacity must be a number of tonnes.",true);return}
   const next={...CAP};if(v)next[i.dataset.cap]=v;else delete next[i.dataset.cap];if(await saveCAP(next))status(`Capacity saved for ${i.dataset.cap.split("|")[1]}.`)};
 $("#cap_add").onclick=async()=>{const store=$("#cap_store").value,name=$("#cap_name").value.trim(),t=$("#cap_t").value===""?null:Number($("#cap_t").value);
   if(!store){status("Add an on-farm storage type first (e.g. Own silo).",true);return}if(!name){status("Enter the silo or bag name.",true);return}
   L.sites[store]=L.sites[store]||[];if(!L.sites[store].includes(name))L.sites[store].push(name);await saveL();
-  if(t)await saveCAP({...CAP,[capKey(store,name)]:t});$("#cap_name").value="";$("#cap_t").value="";status(`${name} added to ${store}.`);renderAll()};
+  const m3=$("#cap_m3").value===""?null:Number($("#cap_m3").value);
+  if(t||m3)await saveCAP(t?{...CAP,[capKey(store,name)]:t}:CAP,m3?{...CM3,[capKey(store,name)]:m3}:CM3);$("#cap_name").value="";$("#cap_t").value="";$("#cap_m3").value="";status(`${name} added to ${store}.`);renderAll()};
 function renderOut(){$("#o_levels").innerHTML=levelsCard();renderCap();siteHint();const st=stock(),eo=editO&&O.find(x=>x.id===editO),has=st.filter(s=>s.left>0.005||(eo&&s.k===skey(eo))),cur=$("#o_src").value;
   $("#o_src").innerHTML=`<option value="">— select silo / bag —</option>`+has.map(s=>`<option value="${esc(s.k)}">${sname(s)} · ${esc(s.crop)}${s.ngr?" · NGR "+esc(ngrLbl(s.ngr)):""} · ${fmt(s.left+(eo&&s.k===skey(eo)?eo.t:0))} t left</option>`).join("");
   $("#o_src").value=has.some(s=>s.k===cur)?cur:"";
@@ -803,7 +838,7 @@ function renderMoney(){const box=$("#moneyTot");if(!owner()){box.innerHTML="";re
   const tr=ks.map(k=>{const x=by[k],sh=shareOf(k),net=x.v-x.ad;S2.t+=x.t;S2.wh+=x.wh;S2.v+=x.v;S2.ad+=x.ad;S2.o+=net*sh/100;S2.u+=x.unpaid;S2.uo+=x.unpaid*sh/100;
     return `<tr><td>${k?esc(ngrLbl(k)):"No NGR"}${x.nv?`<div class="mut">${x.nv} load${x.nv>1?"s":""} with no price</div>`:""}</td><td class="tn">${fmt(x.t)}</td><td class="tn">${fmt(x.wh)}</td><td>${money(x.v)}</td>${adc(x.ad)}<td>${pct(sh)}</td><td class="tn">${money(net*sh/100)}</td><td>${money(x.unpaid*sh/100)}</td></tr>`}).join("");
   box.innerHTML=`<div class="card"><span class="big">Money by NGR</span><div class="wrap"><table><tr><th>NGR</th><th>Sold t</th><th>Warehouse t</th><th>Sale value</th>${AD?"<th>Admix discount</th>":""}<th>Our share</th><th>Ours</th><th>Ours still owing</th></tr>${tr}${ks.length>1?`<tr><th>All</th><th class="tn">${fmt(S2.t)}</th><th class="tn">${fmt(S2.wh)}</th><th>${money(S2.v)}</th>${AD?`<th class="tn">${S2.ad>0.005?"−"+money(S2.ad):"—"}</th>`:""}<th></th><th class="tn">${money(S2.o)}</th><th>${money(S2.uo)}</th></tr>`:""}</table></div><p class="mut">Value uses each load's price, or its contract price if the load has none (canola adjusted for oil). Sale value is on tonnes delivered; canola admixture is taken off as a separate discount, and "Ours" and "still owing" are after that discount. "Still owing" is loads not yet marked paid. Grain in silos and bags counts once it goes out. Warehouse tonnes are at a receival site but not sold yet, so they have no value until you switch them to Sold. Admins only.</p></div>`}
-function renderStockTot(){renderMoney();$("#levelTot").innerHTML=levelsCard();const st=stock().filter(s=>s.inn>0&&(totNgr==="__none"?!s.ngr:!totNgr||s.ngr===totNgr));
+function renderStockTot(){renderMoney();renderSilo();$("#levelTot").innerHTML=levelsCard();const st=stock().filter(s=>s.inn>0&&(totNgr==="__none"?!s.ngr:!totNgr||s.ngr===totNgr));
   $("#stockTot").innerHTML=st.length?stockCard(st,totNgr?`Stored on farm · ${totNgr==="__none"?"No NGR":"NGR "+esc(ngrLbl(totNgr))}`:"Stored on farm"):""}
 function renderPad(){renderStockTot();const m={},D=totRows();D.forEach(d=>{const k=d.paddock||"No paddock",x=m[k]=m[k]||{n:0,c:{}};x.n++;x.c[d.crop]=(x.c[d.crop]||0)+cleanT(d)});
   const rows=Object.entries(m).sort((a,b)=>(a[0]==="No paddock")-(b[0]==="No paddock")||a[0].localeCompare(b[0]));
@@ -881,7 +916,7 @@ setCrop("Wheat");setSS(L.stores[0],"");mode();
   db.doc("settings/main").onSnapshot(s=>{if(s.exists)S={...S,...s.data()};renderAll()},()=>{});
   db.doc("settings/padarea").onSnapshot(s=>{PA=s.exists&&s.data().map?s.data().map:{};renderAll()},()=>{});
   db.doc("settings/notify").onSnapshot(s=>{NT=s.exists?(s.data()||{}):{};ntPaint()},()=>{});
-  db.doc("settings/capacity").onSnapshot(s=>{CAP=s.exists&&s.data().map?s.data().map:{};renderAll()},()=>{});
+  db.doc("settings/capacity").onSnapshot(s=>{const x=s.exists?s.data():{};CAP=x.map||{};CM3=x.m3||{};DENS=x.dens||{};renderAll()},()=>{});
   db.doc("settings/padcrops").onSnapshot(s=>{PC=s.exists?(s.data()||{}):{};renderPC();showLock()},()=>{});
   db.doc("settings/farms").onSnapshot(s=>{FM=s.exists&&Array.isArray(s.data().list)?s.data().list:[];fillNgr();setPad(curPad)},()=>{});
   db.doc("settings/padngr").onSnapshot(s=>{PN=s.exists&&s.data().map?s.data().map:{};fillNgr()},()=>{});

@@ -135,6 +135,19 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // ---- Spray Diary ----
+    // Spray records: everyone reads (withholding periods matter to all), staff + admin record, only admin deletes.
+    // No prices are stored here; costs are worked out on screen from chem_purchases (admin only).
+    match /spray_jobs/{id} {
+      allow read: if isMember();
+      allow create, update: if canWork();
+      allow delete: if isAdmin();
+    }
+    match /spray_settings/{id} {
+      allow read: if isMember();
+      allow write: if isAdmin();
+    }
+
     // Machinery register + service history (old built-in section, no longer on the homepage).
     match /machines/{id} {
       allow read: if isMember();

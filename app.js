@@ -1,8 +1,8 @@
 // Gunnadoo Command Centre — main app.
 // Uses Firebase Auth (logins) + Cloud Firestore (data). No build step needed.
-import { firebaseConfig, OWNER_EMAILS, OWNER_NAMES } from "./firebase-config.js?v=202612122238";
+import { firebaseConfig, OWNER_EMAILS, OWNER_NAMES } from "./firebase-config.js?v=202612122243";
 // Auto-update: if a newer version of the site has been published, reload once to get it.
-const BUILD = "202612122238";
+const BUILD = "202612122243";
 (async () => {
   try {
     if (navigator.onLine === false) return;
@@ -206,6 +206,7 @@ async function renderHome() {
     { icon: "🌾", title: "Harvest Grain Tracker", desc: me.role === "admin" ? "Loads, contracts, payments and totals" : "Log loads into silos, bags and receival sites", href: "grain.html" },
     { icon: "🔧", title: "Gunnadoo Workshop", desc: me.role === "admin" ? "Machinery, services, parts, oils and costs" : "Machinery, service schedules, parts and manuals", href: "workshop.html" },
     { icon: "🧪", title: me.role === "admin" ? "Chemical Costs & Labels" : "Chemical Labels", desc: me.role === "admin" ? "Chemical spend, invoices and label facts" : "Label facts, rates and withholding periods", href: "chemicals.html" },
+    { icon: "💧", title: "Spray Diary", desc: me.role === "family" ? "Spray records and withholding periods" : "Record every spray: paddock, mix, weather, withholding", href: "spray.html" },
     { icon: "🗺️", title: "Paddock maps", desc: "Paddock boundaries and crop types", href: "#/maps", soon: true },
   ];
   if (isAdmin()) builtIn.push({ icon: "⚙️", title: "Admin", desc: "People, logins and homepage links", href: "#/admin" });

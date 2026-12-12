@@ -1,8 +1,8 @@
 // Gunnadoo Command Centre — main app.
 // Uses Firebase Auth (logins) + Cloud Firestore (data). No build step needed.
-import { firebaseConfig, OWNER_EMAILS, OWNER_NAMES } from "./firebase-config.js?v=202612122243";
+import { firebaseConfig, OWNER_EMAILS, OWNER_NAMES } from "./firebase-config.js?v=202612122246";
 // Auto-update: if a newer version of the site has been published, reload once to get it.
-const BUILD = "202612122243";
+const BUILD = "202612122246";
 (async () => {
   try {
     if (navigator.onLine === false) return;
@@ -68,7 +68,7 @@ onAuthStateChanged(auth, async (user) => {
   if (!user) return renderLogin();
   if (!user.emailVerified) return renderVerify(user);
   try {
-    await user.getIdToken(true); // make sure the "verified" flag is fresh
+    try { await user.getIdToken(true); } catch (e) { /* no signal: carry on with the saved login */ } // make sure the "verified" flag is fresh
     me = await loadOrCreateProfile(user);
   } catch (e) {
     console.error(e);
@@ -78,6 +78,9 @@ onAuthStateChanged(auth, async (user) => {
     "Your login works, but Damo or Carissa need to add your email on the Admin page before you can get in. Once they have, sign out and back in.", true);
   document.getElementById("topbar").hidden = false;
   document.getElementById("who").textContent = `${me.name || me.email} · ${ROLE_LABEL[me.role]}`;
+  // came from a scanned QR sticker or a link before logging in: go back there
+  const next = new URLSearchParams(location.search).get("next");
+  if (next && /^[a-z]+\.html([?#][^:]*)?$/i.test(next)) return location.replace(next);
   route();
 });
 

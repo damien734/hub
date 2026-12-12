@@ -116,7 +116,7 @@ td.mono{font-family:var(--mono);font-size:.85rem}
 .reading b{font-family:var(--display);font-size:1.8rem;font-variant-numeric:tabular-nums;color:var(--accent)}
 .loglist{display:flex;flex-direction:column;gap:8px}
 .log{border:2px solid var(--line);border-left:6px solid var(--line);border-radius:10px;padding:10px 12px;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 12px;align-items:start}
-.log.service{border-left-color:var(--ok)}.log.repair{border-left-color:var(--warn)}.log.issue{border-left-color:var(--bad)}.log.note{border-left-color:var(--accent)}
+.log.pre{border-left-color:var(--ok)}.log.service{border-left-color:var(--ok)}.log.repair{border-left-color:var(--warn)}.log.issue{border-left-color:var(--bad)}.log.note{border-left-color:var(--accent)}
 .log .date{font-family:var(--mono);font-size:.8rem;color:var(--muted);white-space:nowrap}
 .log .ttl{font-weight:700}
 .log .det{grid-column:2/-1;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -168,6 +168,7 @@ body.noprice .pc{display:none!important}
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       <button class="btn ghost" id="oilsBtn" hidden>Farm oils</button>
       <button class="btn ghost" id="costBtn" hidden>Cost report</button>
+      <button class="btn ghost" id="qrBtn" hidden>🏷 QR stickers</button>
       <button class="btn ghost" id="slBtn">Shopping list</button>
       <button class="btn sun" id="addMachine" hidden>Add machine</button>
     </div>
@@ -190,10 +191,10 @@ body.noprice .pc{display:none!important}
 <div id="toast" class="toast" hidden></div>
 
 <script type="module">
-import {requireMember,makeDb,getScanner,splitSecret,applySecret} from "./core.js?v=202612122243";
+import {requireMember,makeDb,getScanner,splitSecret,applySecret} from "./core.js?v=202612122246";
 const HISTORY_EDITOR="damschneider@hotmail.com"; // only this login can edit or delete history entries
 const S={db:null,user:null,assets:null,uid:null,canEdit:false,canWrite:true,isAdmin:false,me:null,photos:{},
-  machines:[],logs:[],oils:[],sel:null,tab:"overview",ready:false,names:{}};
+  machines:[],logs:[],oils:[],pre:[],sel:null,tab:"overview",ready:false,names:{}};
 const photoSrc=id=>id?(S.photos[id]||""):"";
 /* ---------- prices live in workshop_prices (admin-only); machines, jobs and oils are stored without them ---------- */
 const KIND={machines:"m_",logs:"l_",oils:"o_"};
@@ -346,7 +347,7 @@ function renderDetail(){
     <div><span class="catpill">${esc(m.category||"Machine")}</span><h2>${esc(m.name)}</h2>
       <div style="margin-top:6px"><span class="chip ${st.cls}">${esc(st.text)}</span></div></div>
     <div class="acts">
-      ${S.canWrite?`<button class="btn primary" data-act="log">Log a job</button><button class="btn hot" data-act="issue">Report a problem</button>`:""}
+      ${S.canWrite?`<button class="btn primary" data-act="log">Log a job</button><button class="btn" data-act="pre">✅ Pre-start check</button><button class="btn hot" data-act="issue">Report a problem</button>`:""}
       ${S.canEdit?`<button class="btn" data-act="edit">Edit details</button>`:""}
       ${m.make||m.model?`<a class="btn" style="text-decoration:none" target="_blank" rel="noopener" href="https://www.google.com/search?q=${encodeURIComponent([m.make,m.model,m.serial?"serial "+m.serial:"",m.year,"parts catalogue"].filter(Boolean).join(" "))}">🔍 Find parts</a>`:""}
     </div>
@@ -468,8 +469,9 @@ function renderTab(m){
       :`<div class="empty">No tyre sizes or pressures entered${S.canEdit?" — add them under Edit details":""}.</div>`}
     ${m.notes?`<h3 class="sec" style="margin:20px 0 8px">Notes</h3><div style="white-space:pre-wrap">${esc(noMoney(m.notes))}</div>`:""}`;
   } else if(S.tab==="history"){
-    const logs=S.logs.filter(l=>l.machineId===m.id).sort((a,b)=>normD(b.date).localeCompare(normD(a.date))||(b.createdAt||0)-(a.createdAt||0));
-    b.innerHTML=logs.length?`<div class="loglist">${logs.map(l=>`<div class="log ${esc(l.type)}">
+    const logs=[...S.logs.filter(l=>l.machineId===m.id),...S.pre.filter(p=>p.machineId===m.id).map(p=>({...p,_pre:true,type:"pre",title:p.problems?`Pre-start: ${p.problems} problem${p.problems>1?"s":""}`:"Pre-start check – all OK"}))]
+      .sort((a,b)=>normD(b.date).localeCompare(normD(a.date))||(b.createdAt||0)-(a.createdAt||0));
+    b.innerHTML=logs.length?`<div class="loglist">${logs.map(l=>l._pre?preHtml(m,l):`<div class="log ${esc(l.type)}">
       <span class="date">${fmtDate(l.date)}</span>
       <span class="ttl">${esc(l.title)}${l.reading!=null&&l.reading!==""?` <span class="note num">@ ${fmtNum(num(l.reading))} ${mainLabel(m)}</span>`:""}${m2(m)&&l.reading2!=null&&l.reading2!==""?` <span class="note num">· ${fmtNum(num(l.reading2))} ${esc(m2(m).toLowerCase())} hrs</span>`:""}</span>
       <span class="type ${esc(l.type)}">${l.type==="issue"?(l.resolved?"Fixed":"Problem"):esc(l.type)}</span>
@@ -517,7 +519,7 @@ $("#detail").addEventListener("click",async e=>{
     const list=(mm.partsList||[]).filter((_,i)=>i!==+pd.dataset.pdel);pd.disabled=true;
     try{await S.db.doc("machines/"+mm.id).update({partsList:list});toast("Part removed")}catch(err){pd.disabled=false;writeFail(err)}return}
   const a=e.target.closest("[data-act]");const m=S.machines.find(x=>x.id===S.sel);
-  if(a&&m){if(a.dataset.act==="edit")openEditor(m);else openLog(m,a.dataset.act==="issue"?"issue":"service");return}
+  if(a&&m){if(a.dataset.act==="edit")openEditor(m);else if(a.dataset.act==="pre")openPrestart(m);else openLog(m,a.dataset.act==="issue"?"issue":"service");return}
   const pz=e.target.closest("[data-prices]");if(pz&&S.canWrite){const l=S.logs.find(x=>x.id===pz.dataset.prices),mm2=S.machines.find(x=>x.id===S.sel);if(l&&mm2)openPrices(mm2,l);return}
   const el=e.target.closest("[data-editlog]");if(el&&S.isDamo){const l=S.logs.find(x=>x.id===el.dataset.editlog),mm2=S.machines.find(x=>x.id===S.sel);if(l&&mm2)editLog(mm2,l);return}
   const r=e.target.closest("[data-resolve]");
@@ -693,6 +695,91 @@ function costDoc(R,T){
   <style>@page Section1{size:841.9pt 595.3pt;mso-page-orientation:landscape;margin:36pt}div.Section1{page:Section1}body{font-family:Calibri,Arial,sans-serif}</style></head><body><div class="Section1">${h}</div></body></html>`;
   saveFile(T.file+".doc",new Blob(["\ufeff",html],{type:"application/msword"}))}
 
+/* ---------- phone alerts (ntfy, same channel as the Grain Tracker) ---------- */
+let NT={};
+async function ntSend(title,lines,tags){if(!NT.on||!NT.topic)return false;
+  try{const r=await fetch("https://ntfy.sh/",{method:"POST",body:JSON.stringify({topic:NT.topic,title,message:lines.filter(Boolean).join("\n"),tags:tags||["wrench"]})});return r.ok}catch(e){return false}}
+/* once a service becomes due or overdue, ping once per due point (remembered on the machine) */
+async function dueAlerts(id){const m=S.machines.find(x=>x.id===id);if(!m)return;const sent={...(m.alerted||{})},msg=[];
+  (m.intervals||[]).forEach(iv=>{const st=intervalState(m,iv);if(st.cls!=="warn"&&st.cls!=="bad")return;const key=iv.task+"@"+(iv.lastAt??"")+"|"+(iv.lastDate??"");
+    if(sent[iv.task]===key)return;sent[iv.task]=key;msg.push(`${iv.task}: ${st.text}`)});
+  if(!msg.length)return;if(await ntSend(`🔧 Service due: ${m.name}`,msg,["wrench"]))S.db.doc("machines/"+m.id).update({alerted:sent}).catch(()=>{})}
+
+/* ---------- QR stickers: scan with the phone camera to open the machine's quick actions ---------- */
+const machineUrl=m=>location.origin+location.pathname.replace(/[^/]*$/,"")+"workshop.html#"+encodeURIComponent(m.id)+"/q";
+function quickSheet(m){if(!m)return;const s=sheet(`<h2>${esc(m.name)}</h2><div class="note">${esc([m.make,m.model].filter(Boolean).join(" "))}${m.reading!=null&&m.reading!==""?` · ${fmtNum(num(m.reading))} ${unitLabel(m.unit)}`:""}</div>
+  <div style="display:grid;gap:10px;margin-top:12px">
+   <button class="btn primary" style="min-height:60px;font-size:1.15rem" data-q="pre">✅ Pre-start check</button>
+   <button class="btn" style="min-height:60px;font-size:1.15rem" data-q="log">🔧 Log a job</button>
+   <button class="btn hot" style="min-height:60px;font-size:1.15rem" data-q="issue">⚠️ Report a problem</button>
+   <button class="btn ghost" data-close>Just show me the machine</button></div>`);
+  s.addEventListener("click",e=>{const b=e.target.closest("[data-q]");if(!b)return;closeSheet();if(b.dataset.q==="pre")openPrestart(m);else openLog(m,b.dataset.q==="issue"?"issue":"service")})}
+async function loadQR(){if(!window.qrcode)await loadJs("https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js")}
+function openQR(){const s=sheet(`<h2>QR stickers</h2><div class="note">Print these and stick one in each cab. Staff scan it with the phone camera to do a pre-start, log a job or report a problem for that machine. If they're not logged in, they log in first and land straight back on the machine.</div>
+  <div class="checks" style="margin-top:10px;max-height:45vh;overflow:auto">${S.machines.map(m=>`<label><input type="checkbox" value="${esc(m.id)}" checked> ${esc(m.name)}</label>`).join("")}</div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button type="button" class="btn small" id="qrAll">All</button><button type="button" class="btn small" id="qrNone">None</button></div>
+  <div id="qrErr" class="err" hidden></div>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn" data-close>Close</button><button class="btn primary" id="qrGo">⬇ Sticker sheet (PDF)</button></div>`);
+  s.querySelector("#qrAll").onclick=()=>s.querySelectorAll(".checks input").forEach(c=>c.checked=true);
+  s.querySelector("#qrNone").onclick=()=>s.querySelectorAll(".checks input").forEach(c=>c.checked=false);
+  s.querySelector("#qrGo").onclick=async e=>{const b=e.currentTarget,ids=[...s.querySelectorAll(".checks input:checked")].map(c=>c.value);if(!ids.length)return;b.disabled=true;b.textContent="Making…";
+    try{await loadQR();if(!window.jspdf)await loadJs("https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js");
+      const doc=new window.jspdf.jsPDF({unit:"mm",format:"a4"}),W=95,H=68,X0=10,Y0=12;
+      ids.map(id=>S.machines.find(m=>m.id===id)).filter(Boolean).forEach((m,i)=>{const k=i%8;if(i&&!k)doc.addPage();const x=X0+(k%2)*W,y=Y0+Math.floor(k/2)*H;
+        doc.setDrawColor(180);doc.setLineDashPattern([1.5,1.5],0);doc.rect(x,y,W-5,H-5);doc.setLineDashPattern([],0);
+        const qr=window.qrcode(0,"M");qr.addData(machineUrl(m));qr.make();const n=qr.getModuleCount(),size=46,c=size/n;doc.setFillColor(0,0,0);
+        for(let r=0;r<n;r++)for(let q=0;q<n;q++)if(qr.isDark(r,q))doc.rect(x+4+q*c,y+(H-5-size)/2+r*c,c+0.02,c+0.02,"F");
+        const tx=x+4+size+4,tw=W-5-size-12;doc.setFont(undefined,"bold");doc.setFontSize(15);doc.text(doc.splitTextToSize(m.name||"",tw),tx,y+16);
+        doc.setFont(undefined,"normal");doc.setFontSize(9);doc.text(doc.splitTextToSize([m.make,m.model,m.rego&&"Rego "+m.rego].filter(Boolean).join(" · "),tw),tx,y+32);
+        doc.setFontSize(10);doc.text(doc.splitTextToSize("Scan with your phone camera: pre-start, log a job or report a problem",tw),tx,y+42);
+        doc.setFontSize(8);doc.setTextColor(120);doc.text("Gunnadoo Workshop",tx,y+H-10);doc.setTextColor(0)});
+      const u=URL.createObjectURL(doc.output("blob")),a=document.createElement("a");a.href=u;a.download="Gunnadoo machine QR stickers.pdf";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),8000)}
+    catch(err){console.error(err);const x=s.querySelector("#qrErr");x.hidden=false;x.textContent="Couldn't make the stickers. Check your signal and try again."}
+    b.disabled=false;b.textContent="⬇ Sticker sheet (PDF)"}}
+
+/* ---------- pre-start checks ---------- */
+const PRE_BASE=["Engine oil level","Coolant level","Hydraulic oil level","Fuel / AdBlue","Tyres, wheel nuts & pressures","Lights, beacons & indicators","Brakes","Belts & hoses","No leaks under machine","Windows, mirrors & wipers","Fire extinguisher","Seat belt & ROPS","UHF / phone","Guards & safety chains","Grease done"];
+const PRE_CAT={header:["Knife & fingers","Feeder house chains","Grain tank & unloader","Header front pins & hydraulics","Dust / trash cleared (fire risk)"],harvester:["Knife & fingers","Feeder house chains","Grain tank & unloader","Dust / trash cleared (fire risk)"],
+  sprayer:["Nozzles & filters clean","Boom & breakaways","Tank & lid seals","Chemical / PPE kit & eyewash","Fresh water tank full"],truck:["Load restraint gear","Trailer coupling & airlines","Logbook / work diary","Mud flaps & reflectors"],
+  seeder:["Tynes & points","Seed & fert hoses","Bin lids & seals","Hitch pin & safety chain"],"air seeder":["Fan & hoses","Bin lids & seals","Hitch pin & safety chain"],ute:["Spare tyre & jack"],loader:["Bucket pins & quick hitch","Loader hydraulics"]};
+const preList=m=>(m.prestart&&m.prestart.length)?m.prestart:[...PRE_BASE,...(PRE_CAT[String(m.category||"").toLowerCase().trim()]||PRE_CAT[String(m.category||"").toLowerCase().replace(/s$/,"")]||[])];
+function preHtml(m,p){const bad=(p.items||[]).filter(i=>i.st==="bad");return `<div class="log pre">
+  <span class="date">${fmtDate(p.date)}</span><span class="ttl">${esc(p.title)}${p.reading!=null&&p.reading!==""?` <span class="note num">@ ${fmtNum(num(p.reading))} ${mainLabel(m)}</span>`:""}</span>
+  <span class="type ${bad.length?"issue":"service"}">${bad.length?"Check":"Pre-start"}</span>
+  ${bad.length?`<div class="det">${bad.map(i=>`⚠ <b>${esc(i.item)}</b>${i.note?": "+esc(i.note):""}`).join("<br>")}</div>`:""}
+  ${(p.items||[]).some(i=>i.st==="fixed")?`<div class="det note">Fixed on the spot: ${(p.items||[]).filter(i=>i.st==="fixed").map(i=>esc(i.item)+(i.note?" ("+esc(i.note)+")":"")).join(", ")}</div>`:""}
+  <div class="by">Checked by ${esc(p.byName||"?")}${p.time?" at "+esc(p.time):""}</div></div>`}
+function openPrestart(m){const items=preList(m);
+  const s=sheet(`<h2>✅ Pre-start check</h2><div class="note">${esc(m.name)} · ${fmtDate(today())}. Tap each one: <b>OK</b>, <b>Fixed</b> (sorted it yourself) or <b>Problem</b>.</div>
+  <form id="psForm" class="rowed" style="gap:10px;margin-top:8px">
+   <label>${m2(m)?"Engine hours":m.unit==="km"?"Odometer (km)":"Hour meter (hrs)"}<input id="ps-rd" type="number" inputmode="decimal" step="any" placeholder="${m.reading!=null&&m.reading!==""?fmtNum(num(m.reading)):""}"></label>
+   <div style="display:flex;gap:8px"><button type="button" class="btn small" id="psAll">All OK</button></div>
+   <div id="psItems" style="display:grid;gap:8px">${items.map((it,i)=>`<div class="psit" data-i="${i}" style="border:1px solid var(--line);border-radius:10px;padding:8px 10px">
+     <div style="font-weight:700;margin-bottom:6px">${esc(it)}</div>
+     <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">${[["ok","✓ OK"],["fixed","🔧 Fixed"],["bad","⚠ Problem"]].map(([v,l])=>`<button type="button" class="btn small" data-st="${v}">${l}</button>`).join("")}</div>
+     <input data-note placeholder="What's wrong / what you did" hidden style="margin-top:6px"></div>`).join("")}</div>
+   <label>Anything else?<textarea id="ps-note" rows="2"></textarea></label>
+   ${S.isAdmin?`<details><summary class="note">Change this machine's checklist</summary><textarea id="ps-list" rows="8" style="margin-top:6px">${esc(items.join("\n"))}</textarea><div class="note">One item per line. Saved for this machine when you save the check.</div></details>`:""}
+   <div id="ps-err" class="err" hidden></div>
+   <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary" id="ps-save">Save check</button></div></form>`);
+  const paint=row=>{const st=row.dataset.st||"";row.querySelectorAll("[data-st]").forEach(b=>{const on=b.dataset.st===st;b.style.background=on?(st==="ok"?"#2e7d32":st==="fixed"?"#e09b1a":"#c62828"):"";b.style.color=on?"#fff":"";b.style.borderColor=on?"transparent":""});
+    row.querySelector("[data-note]").hidden=!(st==="bad"||st==="fixed");row.style.borderColor=st==="bad"?"#c62828":""};
+  s.querySelector("#psItems").addEventListener("click",e=>{const b=e.target.closest("[data-st]");if(!b)return;const row=b.closest(".psit");row.dataset.st=b.dataset.st;paint(row);if(b.dataset.st==="bad")row.querySelector("[data-note]").focus()});
+  s.querySelector("#psAll").onclick=()=>s.querySelectorAll(".psit").forEach(r=>{if(!r.dataset.st){r.dataset.st="ok";paint(r)}});
+  s.querySelector("#psForm").addEventListener("submit",async e=>{e.preventDefault();const rows=[...s.querySelectorAll(".psit")],left=rows.filter(r=>!r.dataset.st);
+    const er=s.querySelector("#ps-err");if(left.length){er.hidden=false;er.textContent=`${left.length} item${left.length>1?"s":""} not checked yet.`;left[0].scrollIntoView({block:"center"});left.forEach(r=>r.style.borderColor="#c62828");return}
+    const res=rows.map(r=>({item:items[+r.dataset.i],st:r.dataset.st,note:r.querySelector("[data-note]").value.trim()})),bad=res.filter(r=>r.st==="bad"),rd=num(s.querySelector("#ps-rd").value);
+    const btn=s.querySelector("#ps-save");btn.disabled=true;
+    const rec={machineId:m.id,date:today(),time:new Date().toTimeString().slice(0,5),reading:rd,items:res,problems:bad.length,note:s.querySelector("#ps-note").value.trim(),by:S.uid,byName:S.me?.name||"",createdAt:Date.now()};
+    try{await S.db.collection("prestart").add(rec);
+      const patch={};if(rd!=null&&(num(m.reading)==null||rd>=num(m.reading))){patch.reading=rd;patch.readingDate=rec.date}
+      const lt=s.querySelector("#ps-list");if(lt){const nl=lt.value.split("\n").map(x=>x.trim()).filter(Boolean);if(nl.join("|")!==items.join("|"))patch.prestart=nl}
+      if(Object.keys(patch).length)await S.db.doc("machines/"+m.id).update(patch);
+      if(bad.length){await S.db.collection("logs").add({machineId:m.id,type:"issue",date:rec.date,reading:rd,title:"Pre-start: "+bad.map(b=>b.item).join(", "),details:bad.map(b=>b.item+(b.note?": "+b.note:"")).join("\n"),items:[],priceTodo:0,doneBy:"",by:S.uid,byName:S.me?.name||"",createdAt:Date.now(),resolved:false,reading2:null,tasks:[]});
+        ntSend(`⚠️ Pre-start problem: ${m.name}`,[...bad.map(b=>`${b.item}${b.note?": "+b.note:""}`),`Checked by ${S.me?.name||"?"}`],["warning"])}
+      closeSheet();toast(bad.length?`Saved – ${bad.length} problem${bad.length>1?"s":""} reported`:"✓ Pre-start saved – all good");if(rd!=null)setTimeout(()=>dueAlerts(m.id),800)}
+    catch(err){btn.disabled=false;er.hidden=false;er.textContent="Couldn't save the check. Ask Damo to check the latest security rules are published in Firebase."}})}
+
 function openLog(m,type){
   const iv=m.intervals||[];
   const s=sheet(`<h2>${type==="issue"?"Report a problem":"Log a job"}</h2><div class="note">${esc(m.name)}</div>
@@ -742,6 +829,8 @@ function openLog(m,type){
       const nx=applyTicks(m,doneIdx,date,rd,rd2);if(nx)patch.intervals=nx;
       if(Object.keys(patch).length) await S.db.doc("machines/"+m.id).update(patch);
       closeSheet();toast(ty==="issue"?"Problem reported":"Job logged");
+      if(ty==="issue")ntSend(`⚠️ Problem: ${m.name}`,[log.title,log.details,`Reported by ${S.me?.name||"?"}`],["warning"]);
+      setTimeout(()=>dueAlerts(m.id),800);
     }catch(err){btn.disabled=false;const el=s.querySelector("#lf-err");el.hidden=false;el.textContent="Couldn't save this entry. Check your connection and try again.";if(err&&err.code==="invalid_argument")writeFail(err)}
   });
 }
@@ -987,6 +1076,7 @@ function openOils(){
 }
 $("#oilsBtn").addEventListener("click",openOils);
 $("#costBtn").addEventListener("click",()=>{if(S.isAdmin)openCost()});
+$("#qrBtn").addEventListener("click",()=>{if(S.isAdmin)openQR()});
 const LABEL_PROMPT='This is a photo of an oil, lubricant or coolant container label on an Australian farm. Read the label and reply with only a JSON object: {"name": brand and product name as printed, e.g. "Penrite Heavy Duty Diesel 15W-40", "type": exactly one of "Engine oil", "Transmission & hydraulic", "Gear oil", "Coolant", "Grease", "Other", "grade": the viscosity or ISO grade only, e.g. "15W-40", "80W-90", "46" ("" if none), "specs": the key specifications and OEM approvals printed, comma separated, e.g. "API CK-4, Cummins CES 20086" ("" if none), "pack": the container size, e.g. "20 L" ("" if not shown)}. Use only what is printed on the label and leave a field as "" if you cannot read it. If the photo is not of an oil or lubricant label, reply {"name":"","grade":"","specs":"","pack":""}.';
 async function scanLabels(s){
   const smp=await getScanner();if(!smp)return;
@@ -1050,14 +1140,16 @@ async function addVideos(){
   if(!db){S.ready=true;renderList();return}
   let gotM=false,gotL=false;
   const done=()=>{if(gotM&&gotL){S.ready=true;
-    if(!S.sel){const h=location.hash.slice(1);if(h&&S.machines.some(m=>m.id===h))S.sel=h;else if(window.innerWidth>820&&S.machines[0])S.sel=S.machines[0].id}
+    if(!S.sel){const [h,act]=decodeURIComponent(location.hash.slice(1)).split("/");if(h&&S.machines.some(m=>m.id===h)){S.sel=h;if(act==="q"&&S.canWrite)setTimeout(()=>quickSheet(S.machines.find(m=>m.id===h)),300)}else if(window.innerWidth>820&&S.machines[0])S.sel=S.machines[0].id}
     const n=S.machines.length,a=S.machines.filter(m=>machineState(m).cls==="bad").length,d=S.machines.filter(m=>machineState(m).cls==="warn").length;
     $("#sub").textContent=`${n} machine${n===1?"":"s"}${a?` · ${a} need attention`:""}${d?` · ${d} service due`:""}`;
     renderList();renderDetail()}};
-  $("#oilsBtn").hidden=false;$("#costBtn").hidden=!S.isAdmin;
+  $("#oilsBtn").hidden=false;$("#costBtn").hidden=!S.isAdmin;$("#qrBtn").hidden=!S.isAdmin;
   const tidy=()=>{if(S.isAdmin&&gotM&&gotL&&S.privLoaded)setTimeout(()=>lockPrices(rawDb),1500)};
   if(S.isAdmin)rawDb.collection("prices").onSnapshot(s=>{S.priv={};s.docs.forEach(d=>S.priv[d.id]=d.data());S.privLoaded=true;remerge();if(S.ready){renderList();renderDetail()}tidy()},
     e=>{console.warn("prices",e);$("#lockWarn").hidden=false});
+  rawDb.collection("prestart").onSnapshot(s=>{S.pre=s.docs.map(d=>({id:d.id,...d.data()}));if(S.ready&&S.tab==="history")renderDetail()},()=>{});
+  makeDb("grain_").doc("settings/notify").onSnapshot(s=>{NT=s.exists?(s.data()||{}):{}},()=>{});
   rawDb.collection("oils").onSnapshot(s=>{S.raw.oils=s.docs.map(d=>({id:d.id,...d.data()}));remerge();if(S.ready)renderDetail()},()=>{});
   rawDb.collection("machines").onSnapshot(s=>{S.raw.machines=s.docs.map(d=>({id:d.id,...d.data()}));remerge();gotM=true;done();tidy();if(S.isAdmin){splitTransPlan();addVideos()}},
     ()=>{gotM=true;done()});

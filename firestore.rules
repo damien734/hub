@@ -125,6 +125,12 @@ service cloud.firestore {
             && request.resource.data.diff(resource.data).changedKeys().size() == 0
             && request.resource.data.diff(resource.data).removedKeys().size() == 0);
     }
+    // Daily pre-start checks: everyone reads, staff + admin record, only admin changes or deletes.
+    match /workshop_prestart/{id} {
+      allow read: if isMember();
+      allow create: if canWork();
+      allow update, delete: if isAdmin();
+    }
     // Farm oils and photos: everyone reads, admin changes.
     match /workshop_oils/{id} {
       allow read: if isMember();

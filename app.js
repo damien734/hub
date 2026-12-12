@@ -1,8 +1,8 @@
 // Gunnadoo Command Centre — main app.
 // Uses Firebase Auth (logins) + Cloud Firestore (data). No build step needed.
-import { firebaseConfig, OWNER_EMAILS, OWNER_NAMES } from "./firebase-config.js?v=202612122233";
+import { firebaseConfig, OWNER_EMAILS, OWNER_NAMES } from "./firebase-config.js?v=202612122234";
 // Auto-update: if a newer version of the site has been published, reload once to get it.
-const BUILD = "202612122233";
+const BUILD = "202612122234";
 (async () => {
   try {
     if (navigator.onLine === false) return;
@@ -193,7 +193,14 @@ function route() {
 // ---------- home ----------
 async function renderHome() {
   app.innerHTML = `<h1>G'day ${esc(me.name)}</h1><p class="muted">Everything for running Gunnadoo Grain, in one spot.</p>
+    <div id="bkNudge"></div><div id="dash"></div>
     <h2>Farm apps</h2><div class="tiles" id="tiles"></div>`;
+  if (isAdmin()) lastBackup().then((b) => {
+    const days = b ? Math.floor((Date.now() - b.at) / 864e5) : null;
+    if (days != null && days < 30) return;
+    const el = document.getElementById("bkNudge"); if (!el) return;
+    el.innerHTML = `<a class="card" href="#/admin/backup" style="display:block;text-decoration:none;color:inherit;border-left:6px solid #e09b1a">💾 <b>${days == null ? "No backup yet" : `Last backup was ${days} days ago`}</b> – tap to download a fresh one.</a>`;
+  });
   const builtIn = [
     { icon: "💬", title: "Ask the farm", desc: me.role === "admin" ? "Ask about loads, silos, contracts, money, machines and chemicals" : "Ask about loads, silos, machines, services and chemical labels", href: "ask.html" },
     { icon: "🌾", title: "Harvest Grain Tracker", desc: me.role === "admin" ? "Loads, contracts, payments and totals" : "Log loads into silos, bags and receival sites", href: "grain.html" },
@@ -366,8 +373,10 @@ async function renderAdmin(tab) {
   app.innerHTML = `<a class="back" href="#/">← Home</a><h1>Admin</h1>
   <nav class="tabs"><a href="#/admin/people" class="${tab === "people" ? "on" : ""}">People & logins</a>
   <a href="#/admin/links" class="${tab === "links" ? "on" : ""}">Homepage links</a>
-  <a href="#/admin/import" class="${tab === "import" ? "on" : ""}">Import data</a></nav><div id="adminBody"></div>`;
+  <a href="#/admin/backup" class="${tab === "backup" ? "on" : ""}">Backup</a>
+  <a href="#/admin/import" class="${tab === "import" ? "on" : ""}">Import / restore</a></nav><div id="adminBody"></div>`;
   if (tab === "import") return adminImport();
+  if (tab === "backup") return adminBackup();
   return tab === "links" ? adminLinks() : adminPeople();
 }
 
@@ -482,8 +491,53 @@ function linkDialog(t = {}) {
   };
 }
 
+// ---------- admin: full backup ----------
+// Every collection the site uses. The file is in the same shape the Import tab reads, so a backup
+// can be put back with Import / restore. Dates are kept as {"__ts": milliseconds}.
+const BACKUP_COLS = ["users", "invites", "tiles",
+  "grain_deliveries", "grain_outloads", "grain_contracts", "grain_pricing", "grain_lists", "grain_settings",
+  "chem_products", "chem_purchases", "chem_labels",
+  "workshop_machines", "workshop_logs", "workshop_oils", "workshop_photos", "workshop_prices", "workshop_prestart",
+  "spray_jobs", "spray_settings"];
+const toPlain = (v) => v && typeof v.toMillis === "function" ? { __ts: v.toMillis() }
+  : Array.isArray(v) ? v.map(toPlain) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, toPlain(x)])) : v;
+const fromPlain = (v) => v && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length === 1 && typeof v.__ts === "number" ? new Date(v.__ts)
+  : Array.isArray(v) ? v.map(fromPlain) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fromPlain(x)])) : v;
+async function lastBackup() { try { const s = await getDoc(doc(db, "grain_settings", "backup")); return s.exists() ? s.data() : null; } catch (e) { return null; } }
+function adminBackup() {
+  const body = document.getElementById("adminBody");
+  body.innerHTML = `<div class="card"><h3>Download a full backup</h3>
+    <p class="muted" style="margin-top:0">Saves everything (grain loads, contracts, prices, chemicals, spray records, machinery, people) into one file on this device.
+    Keep it somewhere safe off the phone, such as Google Drive, OneDrive or a USB stick. Do it once a month, and before and after harvest.</p>
+    <p class="muted"><b>The file has your prices in it.</b> Don't email it around or upload it anywhere public.</p>
+    <p id="bkLast" class="muted"></p>
+    <button class="btn" id="bkGo">⬇ Download full backup</button> <span class="muted" id="bkMsg"></span>
+    <p class="muted" style="margin-top:14px">To put a backup back, open <b>Import / restore</b> and choose the file. Records are put back as they were in the backup; anything added since is kept.</p></div>`;
+  lastBackup().then((b) => { document.getElementById("bkLast").textContent = b ? `Last backup: ${new Date(b.at).toLocaleString("en-AU")} by ${b.by || "?"}` : "No backup has been downloaded yet."; });
+  document.getElementById("bkGo").onclick = async () => {
+    const btn = document.getElementById("bkGo"), msg = document.getElementById("bkMsg"); btn.disabled = true;
+    const out = { backup_of: "Gunnadoo Command Centre", made: new Date().toISOString(), made_by: me.email }; let n = 0; const missed = [];
+    for (const c of BACKUP_COLS) {
+      msg.textContent = `Reading ${c}…`;
+      try { const snap = await getDocs(collection(db, c)); if (snap.size) { out[c] = {}; snap.docs.forEach((d) => { out[c][d.id] = toPlain(d.data()); n++; }); } }
+      catch (e) { missed.push(c); }
+    }
+    const name = `gunnadoo-backup-${new Date().toLocaleDateString("en-CA")}.json`;
+    const blob = new Blob([JSON.stringify(out)], { type: "application/json" });
+    const file = new File([blob], name, { type: "application/json" });
+    try {
+      if (navigator.canShare && navigator.canShare({ files: [file] }) && /iphone|ipad|android/i.test(navigator.userAgent)) await navigator.share({ files: [file], title: name });
+      else { const u = URL.createObjectURL(blob), a = document.createElement("a"); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 8000); }
+    } catch (e) { if (e && e.name === "AbortError") { btn.disabled = false; msg.textContent = "Cancelled."; return; } }
+    try { await setDoc(doc(db, "grain_settings", "backup"), { at: Date.now(), by: me.name || me.email, records: n }); } catch (e) {}
+    btn.disabled = false;
+    msg.textContent = `Done: ${n} records in ${name}.` + (missed.length ? ` (Couldn't read: ${missed.join(", ")})` : "");
+    document.getElementById("bkLast").textContent = `Last backup: ${new Date().toLocaleString("en-AU")} by ${me.name || me.email}`;
+  };
+}
+
 // ---------- admin: import data file ----------
-const IMPORTABLE = /^(grain_(deliveries|outloads|contracts|pricing|lists|settings)|chem_(products|purchases|labels)|workshop_(machines|logs|oils|photos)|machines)$/;
+const IMPORTABLE = /^(users|invites|tiles|grain_(deliveries|outloads|contracts|pricing|lists|settings)|chem_(products|purchases|labels)|workshop_(machines|logs|oils|photos|prices|prestart)|spray_(jobs|settings)|machines)$/;
 function adminImport() {
   const body = document.getElementById("adminBody");
   body.innerHTML = `<div class="card"><h3>Import a data file</h3>
@@ -498,6 +552,7 @@ function adminImport() {
     try { data = JSON.parse(await f.text()); } catch { info.innerHTML = `<p class="err">That file isn't a valid data file.</p>`; return; }
     if (Array.isArray(data.workshop_merge)) return mergePreview(info, data.workshop_merge);
     const cols = Object.keys(data).filter((k) => IMPORTABLE.test(k) && data[k] && typeof data[k] === "object");
+    if (data.backup_of) info.dataset.backup = "1";
     const skipped = Object.keys(data).filter((k) => !cols.includes(k));
     if (!cols.length) { info.innerHTML = `<p class="err">Nothing in that file this site knows how to import.</p>`; return; }
     info.innerHTML = `<p>This file has:</p><ul>${cols.map((c) => `<li>${esc(c)}: ${Object.keys(data[c]).length} records</li>`).join("")}</ul>
@@ -511,7 +566,7 @@ function adminImport() {
       try {
         for (let i = 0; i < writes.length; i += 400) {
           const batch = writeBatch(db);
-          writes.slice(i, i + 400).forEach(([c, id, d]) => batch.set(doc(db, c, id), d));
+          writes.slice(i, i + 400).forEach(([c, id, d]) => batch.set(doc(db, c, id), fromPlain(d)));
           await batch.commit();
           msg.textContent = `Saved ${Math.min(i + 400, writes.length)} of ${writes.length}…`;
         }

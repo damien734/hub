@@ -231,7 +231,7 @@ dialog .in{padding:16px;display:grid;gap:10px;max-height:85vh;overflow:auto}
 <datalist id="sprayerList"></datalist><datalist id="nozzleList"></datalist><datalist id="opList"></datalist>
 
 <script type="module">
-import {requireMember,makeDb} from "./core.js?v=202612122249";
+import {requireMember,makeDb} from "./core.js?v=202612122251";
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const num=v=>{if(v==null||v==="")return null;const n=Number(String(v).replace(/,/g,""));return isFinite(n)?n:null};
@@ -259,7 +259,6 @@ let JOBS=[],PROD=new Map(),LABEL=new Map(),PURCH=[],L={},PA={},PC={},FM=[],SET={
 /* ---------- start ---------- */
 me=await requireMember();isAdm=me.role==="admin";canWork=me.role!=="family";
 $$(".adm").forEach(x=>x.classList.toggle("hide",!isAdm));
-if(!canWork){$('[data-tab="new"]').classList.add("hide");go("list")}
 db=makeDb("spray_");G=makeDb("grain_");CH=makeDb("chem_");
 DIRS.forEach(d=>{$("#w_wd").insertAdjacentHTML("beforeend",`<option>${d}</option>`);$("#w2_wd").insertAdjacentHTML("beforeend",`<option>${d}</option>`)});
 
@@ -474,7 +473,7 @@ G.doc("settings/farms").onSnapshot(s=>{FM=s.exists&&Array.isArray(s.data().list)
 CH.collection("products").onSnapshot(s=>{PROD=new Map(s.docs.map(d=>[d.id,d.data()]));const ps=readProds();$("#prods").innerHTML=ps.length?ps.map(prodRow).join(""):prodRow();$$("#prods .prod").forEach(labelInfo);calc()},()=>{});
 CH.collection("labels").onSnapshot(s=>{LABEL=new Map(s.docs.map(d=>[d.id,d.data()]));$$("#prods .prod").forEach(labelInfo)},()=>{});
 if(isAdm)CH.collection("purchases").onSnapshot(s=>{PURCH=s.docs.map(d=>d.data());if(!$("#t-list").classList.contains("hide"))renderList();if(!$("#t-use").classList.contains("hide"))renderUse()},()=>{});
-if(canWork)blank();
+if(canWork)blank();else{$('[data-tab="new"]').classList.add("hide");go("list")}
 $("#l_from").value=today().slice(0,4)+"-01-01";
 </script>
 </body></html>

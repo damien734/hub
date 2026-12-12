@@ -101,3 +101,17 @@ dialog { border: none; border-radius: var(--radius); padding: 0; width: min(560p
   background: var(--card); color: var(--ink); }
 dialog::backdrop { background: rgba(0,0,0,.4); }
 dialog form { padding: 20px; }
+
+/* ---------- at-a-glance dashboard ---------- */
+.dgrid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));margin:6px 0 18px}
+.dcard{display:grid;gap:4px;align-content:start;background:var(--card,#fff);border:1px solid var(--line,#ddd);border-radius:14px;padding:14px;text-decoration:none;color:inherit;border-left:6px solid #39938E}
+.dcard.alert{border-left-color:#c62828}
+.dcard .dh{font-weight:800;font-size:1.05rem}
+.dcard .dbig{font-size:1.8rem;font-weight:800;line-height:1.1}
+.dcard .dbig small{font-size:.9rem;font-weight:600;opacity:.7}
+.dcard .dsm{font-size:.85rem;opacity:.75}
+.dcard .dred{color:#c62828}
+.dbar{position:relative;display:flex;justify-content:space-between;gap:8px;font-size:.92rem;padding:3px 0 7px}
+.dbar i{position:absolute;left:0;bottom:2px;height:4px;border-radius:2px}
+.dbar::after{content:"";position:absolute;left:0;right:0;bottom:2px;height:4px;border-radius:2px;background:rgba(0,0,0,.08);z-index:-1}
+table.rt{width:100%;border-collapse:collapse;font-size:.92rem}table.rt th,table.rt td{padding:6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}table.rt .r{text-align:right;font-variant-numeric:tabular-nums}

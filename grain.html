@@ -273,7 +273,7 @@ body.staff .staffnote{display:inline!important}
 </section>
 </main>
 <script type="module">
-import {requireMember,makeDb,downloads,getScanner} from "./core.js?v=202612122246";
+import {requireMember,makeDb,downloads,getScanner} from "./core.js?v=202612122249";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const fmt=(n,d=2)=>Number(n).toLocaleString("en-AU",{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -351,6 +351,7 @@ function status(t,err){const e=$("#status");e.textContent=t;e.className="msg"+(e
 function mode(){document.body.classList.toggle("staff",!owner());$("#who").textContent=($("#f_name").value?$("#f_name").value+" · ":"")+(owner()?"Owner":"Staff");$("#pvBar").classList.toggle("hide",!(admin&&pv));fillSelects();preview();renderAll()}
 function go(t){document.querySelectorAll(".tabs button").forEach(x=>x.classList.toggle("on",x.dataset.tab===t));["add","del","con","out","silo","tot"].forEach(k=>$("#t-"+k).classList.toggle("hide",k!==t))}
 document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>go(b.dataset.tab));
+setTimeout(()=>{const h=location.hash.slice(1);if(["add","del","con","out","silo","tot"].includes(h))go(h)},0);
 $("#pvOn").onclick=()=>{pv=true;mode();go("add")};$("#pvExit").onclick=()=>{pv=false;mode()};
 $("#c_crop").innerHTML=CROPS.map(c=>`<option>${c}</option>`).join("");
 $("#cropBtns").innerHTML=CROPS.map(c=>`<button data-c="${c}" class="cr-${c.replace(/\s/g,"")}">${c}</button>`).join("");

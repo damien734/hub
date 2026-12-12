@@ -1,8 +1,8 @@
 // Gunnadoo Command Centre — main app.
 // Uses Firebase Auth (logins) + Cloud Firestore (data). No build step needed.
-import { firebaseConfig, OWNER_EMAILS, OWNER_NAMES } from "./firebase-config.js?v=202612122246";
+import { firebaseConfig, OWNER_EMAILS, OWNER_NAMES } from "./firebase-config.js?v=202612122249";
 // Auto-update: if a newer version of the site has been published, reload once to get it.
-const BUILD = "202612122246";
+const BUILD = "202612122249";
 (async () => {
   try {
     if (navigator.onLine === false) return;
@@ -22,6 +22,7 @@ import {
   query, where, orderBy, serverTimestamp, writeBatch
 } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 
+import { loadFarm, grain, workshop, spray, today } from "./farmdata.js?v=202612122249";
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 let db;
@@ -190,6 +191,7 @@ function route() {
   if (page === "machines") return renderMachines();
   if (page === "maps") return renderMaps();
   if (page === "admin" && isAdmin()) return renderAdmin(parts[1] || "people");
+  if (page === "reports" && isAdmin()) return renderReports();
   return renderHome();
 }
 
@@ -212,7 +214,8 @@ async function renderHome() {
     { icon: "💧", title: "Spray Diary", desc: me.role === "family" ? "Spray records and withholding periods" : "Record every spray: paddock, mix, weather, withholding", href: "spray.html" },
     { icon: "🗺️", title: "Paddock maps", desc: "Paddock boundaries and crop types", href: "#/maps", soon: true },
   ];
-  if (isAdmin()) builtIn.push({ icon: "⚙️", title: "Admin", desc: "People, logins and homepage links", href: "#/admin" });
+  if (isAdmin()) builtIn.push({ icon: "📈", title: "Reports", desc: "Paddock gross margins and the year-end report for the accountant", href: "#/reports" });
+  if (isAdmin()) builtIn.push({ icon: "⚙️", title: "Admin", desc: "People, logins, backup and homepage links", href: "#/admin" });
 
   let links = [];
   try {
@@ -232,6 +235,171 @@ async function renderHome() {
       <span class="ico">${t.icon}</span><h3>${esc(t.title)}</h3><p>${esc(t.desc)}</p>
       ${t.soon ? `<span><span class="badge">Coming soon</span></span>` : ""}</a>`).join("");
   document.getElementById("tiles").innerHTML = linkTiles + builtTiles;
+  renderDash();
+}
+
+// ---------- at-a-glance dashboard ----------
+const getAll = async (c) => (await getDocs(collection(db, c))).docs.map((d) => ({ id: d.id, ...d.data() }));
+const getOne = async (c, id) => { const s = await getDoc(doc(db, c, id)); return s.exists() ? s.data() : null; };
+const nf = (n, d = 0) => (n == null || !isFinite(n) ? "—" : Number(n).toLocaleString("en-AU", { minimumFractionDigits: d, maximumFractionDigits: d }));
+const $m = (n) => "$" + nf(n, 0);
+const dshort = (d) => new Date((d.length === 10 ? d + "T00:00:00" : d)).toLocaleDateString("en-AU", { day: "numeric", month: "short" });
+async function renderDash() {
+  const el = document.getElementById("dash"); if (!el) return;
+  let F; try { F = await loadFarm(getAll, getOne, isAdmin()); } catch (e) { console.warn(e); return; }
+  if (!document.getElementById("dash")) return;
+  const g = grain(F), w = workshop(F), sp = spray(F), t = today(), yr = t.slice(0, 4);
+  const inn = F.D.filter((d) => (d.date || "").startsWith(yr) && !d._out);
+  const sum = (a) => a.reduce((x, d) => x + g.cleanT(d), 0);
+  const tod = inn.filter((d) => d.date === t), byCrop = {}; inn.forEach((d) => (byCrop[d.crop] = (byCrop[d.crop] || 0) + g.cleanT(d)));
+  const lv = g.levels().filter((x) => x.left > 0.005).sort((a, b) => (b.pct ?? -1) - (a.pct ?? -1));
+  const cards = [];
+  if (inn.length) cards.push(`<a class="dcard" href="grain.html"><div class="dh">🌾 Harvest ${yr}</div>
+    <div class="dbig">${nf(sum(tod), 1)} t <small>today (${tod.length} load${tod.length === 1 ? "" : "s"})</small></div>
+    <div>${nf(sum(inn), 0)} t this season</div><div class="dsm">${Object.entries(byCrop).sort((a, b) => b[1] - a[1]).map(([c, v]) => `${esc(c)} ${nf(v, 0)} t`).join(" · ")}</div></a>`);
+  if (lv.length) cards.push(`<a class="dcard" href="grain.html#silo"><div class="dh">🛢 Silos & bags</div>
+    <div class="dbig">${nf(lv.reduce((a, x) => a + x.left, 0), 0)} t <small>stored on farm</small></div>
+    ${lv.slice(0, 4).map((x) => `<div class="dbar"><span>${esc(x.site)}${x.main ? ` <span class="dsm">${esc(x.main)}</span>` : ""}</span><span>${x.pct != null && !x.bag ? nf(x.pct, 0) + "%" : nf(x.left, 0) + " t"}</span>${x.pct != null ? `<i style="width:${Math.min(100, x.pct)}%;background:${x.bag ? "#1565c0" : x.pct >= 95 ? "#c62828" : x.pct >= 80 ? "#e09b1a" : "#2e7d32"}"></i>` : ""}</div>`).join("")}</a>`);
+  if (F.machines.length) { const bad = w.due.filter((x) => x.s === "bad");
+    cards.push(`<a class="dcard${w.problems.length ? " alert" : ""}" href="workshop.html"><div class="dh">🔧 Workshop</div>
+    <div class="dbig">${w.problems.length} <small>open problem${w.problems.length === 1 ? "" : "s"}</small></div>
+    <div>${bad.length ? `<b class="dred">${bad.length} service${bad.length > 1 ? "s" : ""} overdue</b> · ` : ""}${w.due.length - bad.length} due soon</div>
+    <div class="dsm">${w.problems.slice(0, 2).map((l) => esc((F.machines.find((m) => m.id === l.machineId) || {}).name || "") + ": " + esc(l.title)).join("<br>")}</div>
+    <div class="dsm">Pre-starts today: ${w.preToday.length}</div></a>`); }
+  if (sp.active.length || F.jobs.length) cards.push(`<a class="dcard${sp.active.length ? " alert" : ""}" href="spray.html"><div class="dh">💧 Spraying</div>
+    ${sp.active.length ? `<div class="dbig">${sp.active.length} <small>withholding period${sp.active.length > 1 ? "s" : ""} running</small></div>${sp.active.slice(0, 3).map((a) => `<div class="dsm">${esc(a.what)}: ${esc(a.pads.join(", "))} until ${dshort(a.until)}</div>`).join("")}`
+      : `<div>No withholding periods running</div>`}<div class="dsm">${(() => { const n = F.jobs.filter((j) => (j.date || "") >= addD(t, -7)).length; return `${n} spray${n === 1 ? "" : "s"} in the last 7 days`; })()}</div></a>`);
+  if (isAdmin()) {
+    const sold = g.sales.filter((d) => g.saleOf(d) === "sold" && !d.paid);
+    let owing = 0, over = 0, nOver = 0, nNo = 0;
+    sold.forEach((d) => { const v = g.valueOf(d); if (v == null) { nNo++; return; } owing += v; const tm = g.termsOf(d); if (tm && g.dleft(g.dueOf(d.date, tm.n, tm.eow)) < 0) { over += v; nOver++; } });
+    if (sold.length) cards.push(`<a class="dcard${over ? " alert" : ""}" href="grain.html#con"><div class="dh">💰 Grain payments</div>
+      <div class="dbig">${$m(owing)} <small>owing</small></div>
+      ${over ? `<div><b class="dred">${$m(over)} overdue</b> (${nOver} load${nOver > 1 ? "s" : ""})</div>` : `<div>Nothing overdue ✓</div>`}
+      ${nNo ? `<div class="dsm">${nNo} sold load${nNo > 1 ? "s have" : " has"} no price yet</div>` : ""}</a>`);
+  }
+  el.innerHTML = cards.length ? `<div class="dgrid">${cards.join("")}</div>` : "";
+}
+const addD = (d, n) => { const x = new Date(d + "T00:00:00"); x.setDate(x.getDate() + n); return x.toLocaleDateString("en-CA"); };
+
+// ---------- reports (admin): paddock gross margins + year-end report for the accountant ----------
+const loadScript = (src) => new Promise((ok, bad) => { if (document.querySelector(`script[src="${src}"]`)) return ok(); const x = document.createElement("script"); x.src = src; x.onload = ok; x.onerror = () => bad(new Error(src)); document.head.appendChild(x); });
+async function pdfLib() { if (!window.jspdf) await loadScript("https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"); if (!window.jspdf.jsPDF.API.autoTable) await loadScript("https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js"); return window.jspdf.jsPDF; }
+const saveBlob = (name, blob) => { const u = URL.createObjectURL(blob), a = document.createElement("a"); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 8000); };
+const $2 = (n) => n == null || !isFinite(n) ? "—" : (n < 0 ? "-$" : "$") + Math.abs(n).toLocaleString("en-AU", { minimumFractionDigits: 0, maximumFractionDigits: 0 });
+let RF = null;
+async function renderReports() {
+  app.innerHTML = `<a class="back" href="#/">← Home</a><h1>Reports</h1>
+  <nav class="tabs"><a href="#/reports" id="rtGm" class="on">Paddock gross margins</a><a href="#/reports" id="rtFy">Year-end report</a></nav>
+  <div id="repBody"><p class="muted">Loading the farm's numbers…</p></div>`;
+  RF = await loadFarm(getAll, getOne, true);
+  RF.chemsLoaded = true;
+  const show = (k) => { document.getElementById("rtGm").classList.toggle("on", k === "gm"); document.getElementById("rtFy").classList.toggle("on", k === "fy"); k === "gm" ? reportGM() : reportFY(); };
+  document.getElementById("rtGm").onclick = (e) => { e.preventDefault(); show("gm"); };
+  document.getElementById("rtFy").onclick = (e) => { e.preventDefault(); show("fy"); };
+  show("gm");
+}
+function gmData(F, Y, incMach) {
+  const g = grain(F), sp = spray(F), w = workshop(F), L = F.L || {};
+  const crops = {}, pads = new Set();
+  const cropOf = (p) => ((F.PC[Y] || {})[p] || {}).crop || ((L.pcrops || {})[Y] || {})[p] || "";
+  F.D.filter((d) => (d.date || "").startsWith(Y) && d.paddock).forEach((d) => pads.add(d.paddock));
+  Object.keys(F.PC[Y] || {}).forEach((p) => pads.add(p));
+  F.jobs.filter((j) => (j.date || "").startsWith(Y)).forEach((j) => (j.paddocks || []).forEach((p) => pads.add(p)));
+  // average sold $/t per crop this season, used to value grain not yet sold (estimate)
+  const avg = {}; F.D.filter((d) => (d.date || "").startsWith(Y)).forEach((d) => { if (g.saleOf(d) !== "sold") return; const v = g.valueOf(d); if (v == null) return; const a = (avg[d.crop] = avg[d.crop] || { v: 0, t: 0 }); a.v += v; a.t += g.cleanT(d); });
+  const haOf = (p) => { const v = Number(F.PA[p]); return v > 0 ? v : null; };
+  const totHa = [...pads].reduce((a, p) => a + (haOf(p) || 0), 0);
+  const mach = F.logs.filter((l) => (l.date || "").startsWith(Y)).reduce((a, l) => a + w.logCost(l), 0), machHa = incMach && totHa ? mach / totHa : 0;
+  const other = (F.GM[Y] || {});
+  const rows = [...pads].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).map((p) => {
+    const ls = F.D.filter((d) => d.paddock === p && (d.date || "").startsWith(Y)), t = ls.reduce((a, d) => a + g.cleanT(d), 0);
+    let inc = 0, est = false; ls.forEach((d) => { const v = g.saleOf(d) === "sold" ? g.valueOf(d) : null; if (v != null) inc += v; else { const a = avg[d.crop]; if (a && a.t) { inc += a.v / a.t * g.cleanT(d); est = true; } } });
+    const crop = cropOf(p) || [...new Set(ls.map((d) => d.crop))].join(" / "), ha = haOf(p);
+    let chem = 0; F.jobs.filter((j) => (j.date || "").startsWith(Y) && (j.paddocks || []).includes(p)).forEach((j) => { const tot = (j.paddocks || []).reduce((a, q) => a + (haOf(q) || 0), 0), share = tot && ha ? ha / tot : 1 / (j.paddocks || [1]).length; chem += sp.jobCost(j) * share; });
+    const oth = ha && num0(other[crop]) ? num0(other[crop]) * ha : 0, mc = ha ? machHa * ha : 0, gm = inc - chem - oth - mc;
+    return { p, crop, ha, t, inc, est, chem, oth, mc, gm };
+  });
+  return { rows, mach, machHa, totHa, crops: [...new Set(rows.map((r) => r.crop).filter(Boolean))] };
+}
+const num0 = (v) => { const n = Number(v); return isFinite(n) && v !== "" && v != null ? n : null; };
+function reportGM() {
+  const F = RF, ys = [...new Set([...F.D.map((d) => (d.date || "").slice(0, 4)), ...F.jobs.map((j) => (j.date || "").slice(0, 4)), today().slice(0, 4)])].filter(Boolean).sort().reverse();
+  const body = document.getElementById("repBody");
+  body.innerHTML = `<div class="card"><div class="grid2"><div><label>Season</label><select id="gmY">${ys.map((y) => `<option>${y}</option>`).join("")}</select></div>
+    <div><label>&nbsp;</label><label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" id="gmM" checked style="width:auto"> Spread machinery repairs &amp; maintenance across the hectares</label></div></div>
+    <p class="muted" style="margin:6px 0 0">Income = sold grain at its price (after spreads, oil and admix) plus grain not sold yet valued at this season's average sold price (<b>est.</b>). Costs = chemicals from the Spray Diary, your "other costs" per hectare below, and (if ticked) the Workshop's repairs &amp; maintenance spread evenly per hectare. Fertiliser, seed, fuel, freight and contractors only count if you put them in "other costs".</p></div>
+    <div id="gmOut"></div>`;
+  const draw = () => {
+    const Y = document.getElementById("gmY").value, D = gmData(F, Y, document.getElementById("gmM").checked);
+    const tot = D.rows.reduce((a, r) => ({ ha: a.ha + (r.ha || 0), t: a.t + r.t, inc: a.inc + r.inc, chem: a.chem + r.chem, oth: a.oth + r.oth, mc: a.mc + r.mc, gm: a.gm + r.gm }), { ha: 0, t: 0, inc: 0, chem: 0, oth: 0, mc: 0, gm: 0 });
+    const ph = (v, ha) => ha ? `<div class="muted" style="font-size:.8rem">${$2(v / ha)}/ha</div>` : "";
+    document.getElementById("gmOut").innerHTML = D.rows.length ? `<div class="card" style="overflow-x:auto"><table class="rt"><thead><tr><th>Paddock</th><th>Crop</th><th class="r">Ha</th><th class="r">t/ha</th><th class="r">Income</th><th class="r">Chemicals</th><th class="r">Other</th><th class="r">Machinery</th><th class="r">Gross margin</th></tr></thead><tbody>
+      ${D.rows.map((r) => `<tr><td><b>${esc(r.p)}</b></td><td>${esc(r.crop)}</td><td class="r">${r.ha ? nf(r.ha, 0) : "<span class='err'>?</span>"}</td><td class="r">${r.ha && r.t ? nf(r.t / r.ha, 2) : "—"}</td>
+        <td class="r">${$2(r.inc)}${r.est ? " <span class='muted'>est.</span>" : ""}${ph(r.inc, r.ha)}</td><td class="r">${$2(r.chem)}${ph(r.chem, r.ha)}</td><td class="r">${$2(r.oth)}</td><td class="r">${$2(r.mc)}</td>
+        <td class="r"><b style="color:${r.gm < 0 ? "#c62828" : "inherit"}">${$2(r.gm)}</b>${ph(r.gm, r.ha)}</td></tr>`).join("")}
+      <tr style="font-weight:800"><td>Whole farm</td><td></td><td class="r">${nf(tot.ha, 0)}</td><td class="r">${tot.ha ? nf(tot.t / tot.ha, 2) : "—"}</td><td class="r">${$2(tot.inc)}</td><td class="r">${$2(tot.chem)}</td><td class="r">${$2(tot.oth)}</td><td class="r">${$2(tot.mc)}</td><td class="r">${$2(tot.gm)}${ph(tot.gm, tot.ha)}</td></tr></tbody></table>
+      ${D.rows.some((r) => !r.ha) ? `<p class="muted">Paddocks marked <b>?</b> have no hectares yet. Add them in the Grain Tracker (Totals → Farms &amp; paddocks).</p>` : ""}
+      <p class="muted">Machinery R&amp;M logged in ${esc(Y)}: ${$2(D.mach)}${D.machHa ? ` = ${$2(D.machHa)}/ha over ${nf(D.totHa, 0)} ha` : ""}.</p></div>
+      <div class="card"><h3 style="margin-top:0">Other costs per hectare (${esc(Y)})</h3><p class="muted" style="margin-top:0">Seed, fertiliser, fuel, freight, contractors, insurance: anything not in the Spray Diary. Put a total $/ha for each crop.</p>
+      <div class="grid2">${D.crops.map((c) => `<div><label>${esc(c)} $/ha</label><input type="number" step="1" inputmode="decimal" data-oc="${esc(c)}" value="${esc((F.GM[Y] || {})[c] ?? "")}"></div>`).join("")}</div></div>
+      <div class="row"><button class="btn" id="gmPdf">⬇ PDF</button><button class="btn ghost" id="gmCsv">⬇ Spreadsheet (CSV)</button></div>`
+      : `<div class="card muted">No paddock data for ${esc(Y)} yet.</div>`;
+    document.querySelectorAll("[data-oc]").forEach((i) => i.onchange = async () => { const next = { ...(F.GM || {}) }; next[Y] = { ...(next[Y] || {}) }; const v = num0(i.value); if (v == null) delete next[Y][i.dataset.oc]; else next[Y][i.dataset.oc] = v;
+      try { await setDoc(doc(db, "grain_pricing", "gm"), { years: next }); F.GM = next; draw(); toast("Saved"); } catch (e) { toast("Couldn't save – " + friendlyError(e)); } });
+    const cols = ["Paddock", "Crop", "Ha", "t/ha", "Income", "Chemicals", "Other", "Machinery", "Gross margin", "GM $/ha"];
+    const rowsOut = D.rows.map((r) => [r.p, r.crop, r.ha ? nf(r.ha, 1) : "", r.ha && r.t ? nf(r.t / r.ha, 2) : "", $2(r.inc) + (r.est ? " est." : ""), $2(r.chem), $2(r.oth), $2(r.mc), $2(r.gm), r.ha ? $2(r.gm / r.ha) : ""]);
+    const g1 = document.getElementById("gmPdf"); if (g1) g1.onclick = async () => { try { const J = await pdfLib(), d = new J({ orientation: "landscape", unit: "mm", format: "a4" });
+      d.setFontSize(15); d.setFont(undefined, "bold"); d.text(`Gunnadoo Grain – paddock gross margins ${Y}`, 14, 15); d.setFontSize(9); d.setFont(undefined, "normal");
+      d.text(`Printed ${new Date().toLocaleDateString("en-AU")} · ex GST · est. = grain not sold yet valued at this season's average sold price`, 14, 21);
+      d.autoTable({ startY: 25, head: [cols], body: [...rowsOut, ["Whole farm", "", nf(tot.ha, 1), tot.ha ? nf(tot.t / tot.ha, 2) : "", $2(tot.inc), $2(tot.chem), $2(tot.oth), $2(tot.mc), $2(tot.gm), tot.ha ? $2(tot.gm / tot.ha) : ""]], headStyles: { fillColor: [57, 147, 142] }, styles: { fontSize: 9 } });
+      saveBlob(`Gunnadoo gross margins ${Y}.pdf`, d.output("blob")); } catch (e) { toast("Couldn't make the PDF – check your signal"); } };
+    const g2 = document.getElementById("gmCsv"); if (g2) g2.onclick = () => saveBlob(`Gunnadoo gross margins ${Y}.csv`, new Blob([[cols, ...rowsOut].map((r) => r.map((x) => `"${String(x).replace(/"/g, '""')}"`).join(",")).join("\n")], { type: "text/csv" }));
+  };
+  document.getElementById("gmY").onchange = draw; document.getElementById("gmM").onchange = draw; draw();
+}
+function fyOf(d) { const y = +d.slice(0, 4), m = +d.slice(5, 7); return m >= 7 ? y : y - 1; }
+function reportFY() {
+  const F = RF, g = grain(F), w = workshop(F), sp = spray(F), cur = fyOf(today());
+  const body = document.getElementById("repBody");
+  body.innerHTML = `<div class="card"><label>Financial year</label><select id="fyY">${[cur, cur - 1, cur - 2].map((y) => `<option value="${y}">1 July ${y} – 30 June ${y + 1}</option>`).join("")}</select>
+    <p class="muted" style="margin:6px 0 0">A summary to hand to the accountant: grain sold by NGR, money received and still owing, grain on hand at 30 June, chemical purchases and machinery repairs. All ex GST. It's a summary from the app's records, not a tax return. Check it against your invoices and bank statements.</p></div><div id="fyOut"></div>`;
+  const draw = () => {
+    const y = +document.getElementById("fyY").value, a = `${y}-07-01`, b = `${y + 1}-06-30`, inFY = (d) => d && d >= a && d <= b;
+    const ngrName = (no) => { const n = F.NG.find((x) => x.no === no); return no ? (n && n.name ? `${n.name} (${no})` : no) : "No NGR"; };
+    const sold = g.sales.filter((d) => inFY(d.date) && g.saleOf(d) === "sold"), byN = {};
+    sold.forEach((d) => { const k = ngrName(d.ngr) + "|" + d.crop, x = (byN[k] = byN[k] || { t: 0, v: 0, paid: 0, owe: 0, np: 0 }), v = g.valueOf(d); x.t += g.cleanT(d); if (v == null) { x.np++; return; } x.v += v; d.paid ? (x.paid += v) : (x.owe += v); });
+    const wh = g.sales.filter((d) => d.date && d.date <= b && g.saleOf(d) !== "sold"), whC = {}; wh.forEach((d) => (whC[d.crop] = (whC[d.crop] || 0) + g.cleanT(d)));
+    const farm = {}; F.D.filter((d) => g.onFarm(d) && !d._out && d.date && d.date <= b).forEach((d) => (farm[d.crop] = (farm[d.crop] || 0) + g.cleanT(d))); F.O.filter((o) => o.date && o.date <= b).forEach((o) => (farm[o.crop] = (farm[o.crop] || 0) - g.cleanT(o)));
+    const pu = F.purch.filter((p) => inFY(p.date)), pB = {}; pu.forEach((p) => { const k = (F.chems || {})[p.productId] || p.productId; pB[k] = (pB[k] || 0) + (+p.totalExGst || 0); });
+    const undated = F.purch.filter((p) => !p.date).length;
+    const ws = {}; F.logs.filter((l) => inFY(l.date)).forEach((l) => { const c = w.logCost(l); if (!c) return; const k = (F.machines.find((m) => m.id === l.machineId) || {}).name || "?"; ws[k] = (ws[k] || 0) + c; });
+    const sprayUsed = F.jobs.filter((j) => inFY(j.date)).reduce((s2, j) => s2 + sp.jobCost(j), 0);
+    const S = { sales: Object.entries(byN).sort(), wh: Object.entries(whC).filter(([, t]) => t > 0.05), farm: Object.entries(farm).filter(([, t]) => t > 0.05), chem: Object.entries(pB).sort((p, q) => q[1] - p[1]), ws: Object.entries(ws).sort((p, q) => q[1] - p[1]) };
+    const tot = (arr, i) => arr.reduce((s2, r) => s2 + r[1][i], 0);
+    const sT = { t: S.sales.reduce((s2, [, x]) => s2 + x.t, 0), v: S.sales.reduce((s2, [, x]) => s2 + x.v, 0), paid: S.sales.reduce((s2, [, x]) => s2 + x.paid, 0), owe: S.sales.reduce((s2, [, x]) => s2 + x.owe, 0), np: S.sales.reduce((s2, [, x]) => s2 + x.np, 0) };
+    const chemT = S.chem.reduce((s2, r) => s2 + r[1], 0), wsT = S.ws.reduce((s2, r) => s2 + r[1], 0);
+    document.getElementById("fyOut").innerHTML = `<div class="card" style="overflow-x:auto"><h3 style="margin-top:0">Grain sold</h3>${S.sales.length ? `<table class="rt"><thead><tr><th>NGR</th><th>Crop</th><th class="r">Tonnes</th><th class="r">Value</th><th class="r">Received</th><th class="r">Still owing</th></tr></thead><tbody>
+      ${S.sales.map(([k, x]) => `<tr><td>${esc(k.split("|")[0])}</td><td>${esc(k.split("|")[1])}</td><td class="r">${nf(x.t, 2)}</td><td class="r">${$2(x.v)}${x.np ? ` <span class="muted">(+${x.np} unpriced)</span>` : ""}</td><td class="r">${$2(x.paid)}</td><td class="r">${$2(x.owe)}</td></tr>`).join("")}
+      <tr style="font-weight:800"><td>Total</td><td></td><td class="r">${nf(sT.t, 2)}</td><td class="r">${$2(sT.v)}</td><td class="r">${$2(sT.paid)}</td><td class="r">${$2(sT.owe)}</td></tr></tbody></table>` : `<p class="muted">No grain sold in this year.</p>`}
+      <p class="muted">"Received" means marked paid in the Grain Tracker. Value is after spreads, oil and admix, before levies and freight unless your prices already allow for them.</p></div>
+      <div class="card"><h3 style="margin-top:0">Grain on hand at 30 June ${y + 1}</h3>${S.farm.length || S.wh.length ? `${S.farm.map(([c, t]) => `<div>${esc(c)} on farm: <b>${nf(t, 1)} t</b></div>`).join("")}${S.wh.map(([c, t]) => `<div>${esc(c)} warehoused (not sold): <b>${nf(t, 1)} t</b></div>`).join("")}` : `<p class="muted">None.</p>`}</div>
+      <div class="card" style="overflow-x:auto"><h3 style="margin-top:0">Chemical purchases</h3>${S.chem.length ? `<table class="rt"><tbody>${S.chem.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="r">${$2(v)}</td></tr>`).join("")}<tr style="font-weight:800"><td>Total</td><td class="r">${$2(chemT)}</td></tr></tbody></table>` : `<p class="muted">No dated purchases in this year.</p>`}
+      ${undated ? `<p class="muted">${undated} purchase${undated > 1 ? "s have" : " has"} no date (opening stock or season totals), so ${undated > 1 ? "they aren't" : "it isn't"} counted here.</p>` : ""}<p class="muted">Chemicals applied in the Spray Diary this year cost about ${$2(sprayUsed)}.</p></div>
+      <div class="card" style="overflow-x:auto"><h3 style="margin-top:0">Machinery repairs &amp; maintenance (parts &amp; oils logged)</h3>${S.ws.length ? `<table class="rt"><tbody>${S.ws.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="r">${$2(v)}</td></tr>`).join("")}<tr style="font-weight:800"><td>Total</td><td class="r">${$2(wsT)}</td></tr></tbody></table>` : `<p class="muted">No priced jobs in this year.</p>`}</div>
+      <div class="row"><button class="btn" id="fyPdf">⬇ PDF for the accountant</button></div>`;
+    document.getElementById("fyPdf").onclick = async () => { try { const J = await pdfLib(), d = new J({ unit: "mm", format: "a4" }), H = { headStyles: { fillColor: [57, 147, 142] }, styles: { fontSize: 9 } };
+      d.setFontSize(15); d.setFont(undefined, "bold"); d.text(`Gunnadoo Grain – year-end summary`, 14, 15); d.setFontSize(10); d.setFont(undefined, "normal");
+      d.text(`Financial year 1 July ${y} – 30 June ${y + 1} · all figures ex GST · printed ${new Date().toLocaleDateString("en-AU")}`, 14, 21);
+      const sec = (t) => { const yy = (d.lastAutoTable ? d.lastAutoTable.finalY : 22) + 9; d.setFontSize(12); d.setFont(undefined, "bold"); d.text(t, 14, yy); d.setFont(undefined, "normal"); return yy + 2; };
+      d.autoTable({ ...H, startY: sec("Grain sold"), head: [["NGR", "Crop", "Tonnes", "Value", "Received", "Still owing"]], body: [...S.sales.map(([k, x]) => [k.split("|")[0], k.split("|")[1], nf(x.t, 2), $2(x.v) + (x.np ? ` (+${x.np} unpriced)` : ""), $2(x.paid), $2(x.owe)]), ["Total", "", nf(sT.t, 2), $2(sT.v), $2(sT.paid), $2(sT.owe)]] });
+      d.autoTable({ ...H, startY: sec(`Grain on hand at 30 June ${y + 1}`), head: [["Crop", "Where", "Tonnes"]], body: [...S.farm.map(([c, t]) => [c, "On farm", nf(t, 1)]), ...S.wh.map(([c, t]) => [c, "Warehoused, not sold", nf(t, 1)])] });
+      d.autoTable({ ...H, startY: sec("Chemical purchases"), head: [["Product", "Total ex GST"]], body: [...S.chem.map(([k, v]) => [k, $2(v)]), ["Total", $2(chemT)]] });
+      d.autoTable({ ...H, startY: sec("Machinery repairs & maintenance (parts & oils logged)"), head: [["Machine", "Total ex GST"]], body: [...S.ws.map(([k, v]) => [k, $2(v)]), ["Total", $2(wsT)]] });
+      const yy = d.lastAutoTable.finalY + 8; d.setFontSize(8); d.text(d.splitTextToSize("Summary from the Gunnadoo Command Centre records. 'Received' = marked paid. Undated chemical purchases (opening stock / season totals) are not included. Check against invoices and bank statements.", 180), 14, yy);
+      saveBlob(`Gunnadoo year-end ${y}-${String(y + 1).slice(2)}.pdf`, d.output("blob")); } catch (e) { console.error(e); toast("Couldn't make the PDF – check your signal"); } };
+  };
+  document.getElementById("fyY").onchange = draw; draw();
 }
 
 // ---------- maps placeholder ----------

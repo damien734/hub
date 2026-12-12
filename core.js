@@ -1,7 +1,7 @@
 // Shared login + database helpers for the app pages (grain.html, chemicals.html).
-import { firebaseConfig, OWNER_EMAILS, OWNER_NAMES, RECAPTCHA_SITE_KEY } from "./firebase-config.js?v=202612122234";
+import { firebaseConfig, OWNER_EMAILS, OWNER_NAMES, RECAPTCHA_SITE_KEY } from "./firebase-config.js?v=202612122238";
 // Auto-update: if a newer version of the site has been published, reload once to get it.
-const BUILD = "202612122234";
+const BUILD = "202612122238";
 (async () => {
   try {
     if (navigator.onLine === false) return;
@@ -198,4 +198,38 @@ export async function getScanner() {
     }
   };
   return { json, limits: async () => ({ images: { mediaTypes: SCAN_TYPES, maxCount: 6 } }) };
+}
+
+// ---------- Workshop prices kept admin-only ----------
+// Machines, jobs and oils are readable by everyone, so any price (a "price" field, or text with a
+// $ amount such as "CNH 84565867 ($86)") is moved into workshop_prices, which only admins can read.
+// Paths look like "fluids|2|price". The public copy keeps priced:true so staff know a price exists.
+const MONEY = /\$\s?\d/;
+export const scrubMoney = (v) => String(v ?? "").replace(/\s*\((?:[^()]*?)\$\s?[\d,.]+[^()]*\)/g, "").replace(/\$\s?[\d,.]+/g, "").replace(/\s{2,}/g, " ").trim();
+export function splitSecret(obj, base = "") {
+  const sec = {};
+  const walk = (v, path) => {
+    if (Array.isArray(v)) return v.map((x, i) => walk(x, path + i + "|"));
+    if (v && typeof v === "object" && !(v instanceof Date) && typeof v.toMillis !== "function") {
+      const o = {};
+      for (const [k, x] of Object.entries(v)) {
+        if (k === "price" && x != null && x !== "" && isFinite(Number(x))) { sec[path + k] = Number(x); o.priced = true; continue; }
+        if (typeof x === "string" && MONEY.test(x) && !x.startsWith("data:")) { sec[path + k] = x; o[k] = scrubMoney(x); continue; }
+        o[k] = walk(x, path + k + "|");
+      }
+      return o;
+    }
+    return v;
+  };
+  return { pub: walk(obj, base), sec };
+}
+export function applySecret(pub, sec) {
+  if (!sec) return pub;
+  const out = structuredClone(pub);
+  for (const [path, val] of Object.entries(sec)) {
+    const ks = path.split("|"); let o = out, ok = true;
+    for (let i = 0; i < ks.length - 1; i++) { const k = /^\d+$/.test(ks[i]) ? +ks[i] : ks[i]; if (o[k] == null || typeof o[k] !== "object") { ok = false; break; } o = o[k]; }
+    if (ok) o[ks[ks.length - 1]] = val;
+  }
+  return out;
 }

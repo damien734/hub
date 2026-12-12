@@ -172,7 +172,7 @@ body.noprice .pc{display:none!important}
       <button class="btn sun" id="addMachine" hidden>Add machine</button>
     </div>
   </div></header>
-<div class="wrap">
+<div class="wrap"><div id="lockWarn" hidden style="margin:10px 0;padding:10px 14px;border-radius:10px;background:#fff1cc;color:#5a3d00;border-left:6px solid #e09b1a"><b>Prices aren't locked away yet.</b> Paste the new security rules into Firebase (Firestore Database → Rules → Publish), then reopen the Workshop. Until then prices are saved the old way, so nothing is lost.</div>
   <div class="layout">
     <aside class="side">
       <div class="filters">
@@ -190,11 +190,60 @@ body.noprice .pc{display:none!important}
 <div id="toast" class="toast" hidden></div>
 
 <script type="module">
-import {requireMember,makeDb,getScanner} from "./core.js?v=202612122234";
+import {requireMember,makeDb,getScanner,splitSecret,applySecret} from "./core.js?v=202612122238";
 const HISTORY_EDITOR="damschneider@hotmail.com"; // only this login can edit or delete history entries
 const S={db:null,user:null,assets:null,uid:null,canEdit:false,canWrite:true,isAdmin:false,me:null,photos:{},
   machines:[],logs:[],oils:[],sel:null,tab:"overview",ready:false,names:{}};
 const photoSrc=id=>id?(S.photos[id]||""):"";
+/* ---------- prices live in workshop_prices (admin-only); machines, jobs and oils are stored without them ---------- */
+const KIND={machines:"m_",logs:"l_",oils:"o_"};
+S.raw={machines:[],logs:[],oils:[]};S.priv={};
+function remerge(){const m=c=>S.raw[c].map(d=>S.isAdmin?applySecret(d,S.priv[KIND[c]+d.id]):d);
+  S.machines=m("machines").sort((a,b)=>(a.name||"").localeCompare(b.name||""));S.logs=m("logs");S.oils=m("oils")}
+const fullOf=(col,id)=>{const d=(col==="machines"?S.machines:col==="logs"?S.logs:S.oils).find(x=>x.id===id);if(!d)return null;const {id:_,...rest}=d;return rest};
+const canon=v=>JSON.stringify(v,(k,x)=>x&&typeof x==="object"&&!Array.isArray(x)?Object.fromEntries(Object.keys(x).sort().map(k2=>[k2,x[k2]])):x);
+/* every write to machines / jobs / oils goes through here. If the price store can't be written
+   (rules not published yet), the record is saved the old way so nothing is ever lost. */
+function secureDb(db){
+  const priv=pid=>db.doc("prices/"+pid);
+  const warn=()=>{const b=document.getElementById("lockWarn");if(b&&S.isAdmin)b.hidden=false};
+  const wrap=(col,id)=>{const raw=db.doc(col+"/"+id),pid=KIND[col]+id;return {...raw,id,
+    async set(d){const {pub,sec}=splitSecret(d);
+      if(!S.isAdmin&&col!=="logs"&&Object.keys(sec).length)return raw.set(d);
+      try{if(S.isAdmin||col==="logs")await priv(pid).set(sec)}catch(e){warn();return raw.set(d)}
+      return raw.set(pub)},
+    async update(patch){const {pub,sec}=splitSecret(patch);
+      if(S.isAdmin){const now={...(fullOf(col,id)||{}),...patch};try{await priv(pid).set(splitSecret(now).sec)}catch(e){warn();return raw.update(patch)}return raw.update(pub)}
+      if(!Object.keys(sec).length)return raw.update(pub);
+      if(col!=="logs")return raw.update(patch);
+      try{await priv(pid).update(sec)}catch(e){return raw.update(patch)}
+      return raw.update(pub)},
+    async delete(){await raw.delete();if(S.isAdmin)await priv(pid).delete().catch(()=>{})}}};
+  return {...db,
+    doc(path){const [c,id]=path.split("/");return KIND[c]&&id?wrap(c,id):db.doc(path)},
+    collection(name){const c=db.collection(name);if(!KIND[name])return c;
+      return {...c,doc:id=>{const r=c.doc(id);return wrap(name,r.id)},add:async d=>{const r=c.doc();await wrap(name,r.id).set(d);return {id:r.id}}}}};
+}
+/* one-off tidy for admins: move prices still sitting in the shared records into workshop_prices,
+   and fill blank job prices from the machine's service list / farm oils where they're known */
+let locking=false;
+async function lockPrices(db){if(!S.isAdmin||locking||!S.privLoaded)return;locking=true;let moved=0;
+  try{for(const col of ["oils","machines","logs"])for(const d of S.raw[col]){const {id,...rest}=d,pid=KIND[col]+id,cur=S.priv[pid];
+      const full=applySecret(rest,cur),{pub,sec}=splitSecret(full);
+      if(col==="logs")autoPrice(full,pub,sec);
+      const leak=canon(pub)!==canon(rest),need=!cur||canon(sec)!==canon(cur);
+      if(!leak&&!need)continue;
+      if(need)await db.doc("prices/"+pid).set(sec);if(leak)await db.doc(col+"/"+id).set(pub);moved++}
+    if(moved)console.log("Workshop prices locked away:",moved)}
+  catch(e){console.warn("Price lock-away stopped",e);const b=$("#lockWarn");if(b){b.hidden=false}}
+  finally{locking=false}}
+/* a job part picked from a service list carries src ("f2" = fluid row 2); fill its price if it's known */
+function autoPrice(full,pub,sec){const m=S.raw.machines.find(x=>x.id===full.machineId);if(!m)return;const mf=applySecret(m,S.priv["m_"+m.id]);
+  (full.items||[]).forEach((it,i)=>{if(num(it.price)!=null||!it.src)return;const f=(mf.fluids||[])[+String(it.src).slice(1)];if(!f)return;let p=null;
+    if(f.per==="L"){const o=S.oils.find(o=>o.name===it.partNo)||oilById(f.oilId);p=o?num(o.price):null}
+    else{const op=partOpts(f.filter).find(o=>o.pn===it.partNo);p=op&&op.price!=null?op.price:num(f.price)}
+    if(p!=null){sec["items|"+i+"|price"]=p;pub.items[i].priced=true}});
+  pub.priceTodo=(pub.items||[]).filter(it=>it.name&&!it.priced).length}
 // Photos live in Firestore (workshop_photos) as small JPEGs, so no paid file storage is needed.
 function photoStore(db){
   const toDataUrl=b=>new Promise((ok,bad)=>{const r=new FileReader();r.onload=()=>ok(String(r.result));r.onerror=()=>bad(r.error);r.readAsDataURL(b)});
@@ -505,14 +554,15 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape")closeSheet()});
 /* ---------- parts & oils used on a job: itemised with part numbers and prices ---------- */
 // Staff can enter prices; after saving only admins see them. A blank price is flagged "price to be added".
 const itemTotal=it=>{const p=num(it.price),q=num(it.qty);return p==null?null:p*(q==null?1:q)};
-const logTodo=l=>(l.items||[]).filter(it=>it.name&&num(it.price)==null).length;
+const hasPrice=it=>num(it.price)!=null||!!it.priced;
+const logTodo=l=>(l.items||[]).filter(it=>it.name&&!hasPrice(it)).length;
 const logCost=l=>(l.items||[]).reduce((a,it)=>a+(itemTotal(it)||0),0);
-function itemRow(it={},prices=true){const known=!prices&&num(it.price)!=null;
+function itemRow(it={},prices=true){const known=!prices&&(num(it.price)!=null||!!it.priced);
   return `<div class="ir"><label class="in-name">Part / oil<input data-k="name" value="${esc(it.name||"")}" placeholder="e.g. Engine oil filter"></label>
   <label class="in-pn">${it.oilOpts?"Oil used":"Part no."}${it.opts&&it.opts.length>1?`<select data-k="partNo" data-pick>${it.opts.map(o=>`<option value="${esc(o.pn)}"${o.price!=null?` data-price="${esc(o.price)}"`:""}${o.pn===it.partNo?" selected":""}>${esc(o.pn)}${prices&&o.price!=null?" – "+money(o.price):""}</option>`).join("")}<option value="">Other / not listed</option></select>`:`<input data-k="partNo" value="${esc(it.partNo||"")}" placeholder="e.g. 84475542">`}</label>
   <label>Qty<input data-k="qty" type="number" step="any" inputmode="decimal" value="${esc(it.qty??1)}"></label>
-  <label>$ each ex GST<input data-k="price" type="number" step="any" inputmode="decimal" value="${prices&&num(it.price)!=null?esc(it.price):""}" placeholder="${known?"✓ on file":"later is OK"}"${known?` data-known="${esc(it.price)}"`:""}></label>
-  <button type="button" class="btn small" data-irdel aria-label="Remove part">✕ Remove</button></div>`.replace('<div class="ir">',`<div class="ir"${it.svc?` data-svc="${esc(it.svc.join(","))}"`:""}>`)}
+  <label>$ each ex GST<input data-k="price" type="number" step="any" inputmode="decimal" value="${prices&&num(it.price)!=null?esc(it.price):""}" placeholder="${known?"✓ on file":"later is OK"}"${known&&num(it.price)!=null?` data-known="${esc(it.price)}"`:""}></label>
+  <button type="button" class="btn small" data-irdel aria-label="Remove part">✕ Remove</button></div>`.replace('<div class="ir">',`<div class="ir"${it.svc?` data-svc="${esc(it.svc.join(","))}"`:""}${it.src?` data-src="${esc(it.src)}"`:""}${it.priced&&num(it.price)==null?` data-priced="1"`:""}>`)}
 /* picking a different part number or oil brings its price with it */
 document.addEventListener("change",e=>{const sel=e.target.closest("select[data-pick]");if(!sel)return;const o=sel.selectedOptions[0],pr=sel.closest(".ir").querySelector('[data-k="price"]');
   if(sel.value===""){const inp=document.createElement("input");inp.dataset.k="partNo";inp.placeholder="Type the part number or oil";sel.replaceWith(inp);inp.focus();delete pr.dataset.known;pr.placeholder="later is OK";if(S.isAdmin)pr.value="";return}
@@ -525,7 +575,7 @@ function wireItems(s,id,prices=true){const box=s.querySelector("#"+id);
     const d=e.target.closest("[data-irdel]");if(d&&box.contains(d)){d.closest(".ir").remove();if(!box.children.length)box.insertAdjacentHTML("beforeend",itemRow({},prices))}})}
 function readItems(s,id){return [...s.querySelectorAll("#"+id+" .ir")].map(r=>{const g=k=>r.querySelector(`[data-k="${k}"]`),pr=g("price");
   const price=pr.value!==""?num(pr.value):(pr.dataset.known!=null?num(pr.dataset.known):null);
-  return {name:g("name").value.trim(),partNo:g("partNo").value.trim(),qty:num(g("qty").value)??1,price}}).filter(it=>it.name||it.partNo)
+  return {name:g("name").value.trim(),partNo:g("partNo").value.trim(),qty:num(g("qty").value)??1,price,...(r.dataset.src?{src:r.dataset.src}:{}),...(r.dataset.priced&&price==null?{priced:true}:{})}}).filter(it=>it.name||it.partNo)
   .map(it=>({...it,name:it.name||it.partNo}))}
 /* parts for the ticked services, from the machine's service lists */
 /* part numbers listed for a filter, e.g. "CNH 84565867 ($86); Wix WL10178 ($166)", each with its own price */
@@ -533,18 +583,20 @@ const stripMoney=v=>String(v??"").replace(/\s*\((?:[^()]*?)\$\s?[\d,.]+[^()]*\)/
 function partOpts(txt){return String(txt||"").split(/\s+or\s+|\s*[\n;]\s*/i).map(x=>x.trim()).filter(Boolean).map(x=>{const pm=x.match(/\$\s?([\d,]+(?:\.\d+)?)/);return {pn:stripMoney(x),price:pm?Number(pm[1].replace(/,/g,"")):null}}).filter(o=>o.pn)}
 function svcItems(m,idx){const out=[];idx.forEach(i=>{const iv=(m.intervals||[])[i];if(!iv)return;
   serviceLines(m,iv).forEach(l=>{const had=out.find(o=>o.name.toLowerCase()===l.name.toLowerCase());if(had){had.svc.push(i);return}
-    let it={name:l.name,partNo:"",qty:l.q,price:l.price,svc:[i]};
+    let it={name:l.name,partNo:"",qty:l.q,price:l.price,svc:[i],src:l.row?"f"+(m.fluids||[]).indexOf(l.row):null};
     if(l.isOil){const oils=[...S.oils].sort((a,b)=>(b.id===(l.row&&l.row.oilId))-(a.id===(l.row&&l.row.oilId))||oilMatches(b,l.row&&l.row.spec)-oilMatches(a,l.row&&l.row.spec)||(a.name||"").localeCompare(b.name||""));
       if(oils.length){it.oilOpts=true;it.opts=oils.map(o=>({pn:o.name,price:num(o.price)??(o.id===(l.row&&l.row.oilId)?l.price:null)}));it.partNo=l.oil?l.oil.name:oils[0].name;if(!l.oil&&it.opts[0].price!=null)it.price=it.opts[0].price;if(it.opts.length===1)it.opts=null}
       else it.partNo=l.row&&l.row.spec?noMoney(l.row.spec):""}
     else if(l.row){const op=partOpts(l.row.filter);if(op.length){let d=op.findIndex(o=>o.price!=null&&l.price!=null&&Math.abs(o.price-l.price)<0.01);if(d<0)d=0;
       it.partNo=op[d].pn;if(op.length>1)it.opts=op;it.price=l.price??op[d].price}}
+    /* staff can't see prices, but if one is on file the admin side fills it in (from src) */
+    if(it.price==null&&!S.isAdmin&&((l.row&&l.row.priced)||(l.oil&&l.oil.priced)))it.priced=true;
     out.push(it)})});return out}
 function itemsHtml(l){const its=(l.items||[]).filter(it=>it.name);if(!its.length)return "";
-  return `<ul class="ilist">${its.map(it=>`<li><span>${esc(it.name)}${it.partNo?` <span class="mono note">${esc(noMoney(it.partNo))}</span>`:""}${num(it.qty)!=null&&num(it.qty)!==1?` <span class="note">× ${fmtNum(num(it.qty))}</span>`:""}</span>${S.isAdmin?`<span class="num">${itemTotal(it)!=null?money(itemTotal(it)):'<span class="chip todo">price to add</span>'}</span>`:(num(it.price)==null?'<span class="chip todo">price to add</span>':"")}</li>`).join("")}
+  return `<ul class="ilist">${its.map(it=>`<li><span>${esc(it.name)}${it.partNo?` <span class="mono note">${esc(noMoney(it.partNo))}</span>`:""}${num(it.qty)!=null&&num(it.qty)!==1?` <span class="note">× ${fmtNum(num(it.qty))}</span>`:""}</span>${S.isAdmin?`<span class="num">${itemTotal(it)!=null?money(itemTotal(it)):'<span class="chip todo">price to add</span>'}</span>`:(!hasPrice(it)?'<span class="chip todo">price to add</span>':"")}</li>`).join("")}
   ${S.isAdmin?`<li><b>Parts total ex GST</b><b class="num">${money(logCost(l))}${logTodo(l)?" +":""}</b></li>`:""}</ul>`}
 /* add prices later (staff and admins): only items with no price are shown */
-function openPrices(m,l){const its=l.items||[],todo=its.map((it,i)=>[it,i]).filter(([it])=>it.name&&num(it.price)==null);
+function openPrices(m,l){const its=l.items||[],todo=its.map((it,i)=>[it,i]).filter(([it])=>it.name&&!hasPrice(it));
   const s=sheet(`<h2>Add missing prices</h2><div class="note">${esc(m.name)} · ${fmtDate(l.date)} · ${esc(l.title||"")}</div>
   <form id="prForm" class="rowed" style="gap:10px">${todo.map(([it,i])=>`<label>${esc(it.name)}${it.partNo?` <span class="mono note">${esc(it.partNo)}</span>`:""}${num(it.qty)!=null&&num(it.qty)!==1?` × ${fmtNum(num(it.qty))}`:""} · $ each ex GST<input type="number" step="any" inputmode="decimal" data-pi="${i}"></label>`).join("")}
   <div class="note">${S.isAdmin?"":"Only Damo and Carissa see prices after saving. "}Leave any you still don't know blank.</div><div id="pr-err" class="err" hidden></div>
@@ -552,7 +604,7 @@ function openPrices(m,l){const its=l.items||[],todo=its.map((it,i)=>[it,i]).filt
   s.querySelector("#prForm").addEventListener("submit",async e=>{e.preventDefault();const b=s.querySelector("#pr-save");
     const items=its.map(it=>({...it}));let n=0;s.querySelectorAll("[data-pi]").forEach(x=>{const v=num(x.value);if(v!=null){items[+x.dataset.pi].price=v;n++}});
     if(!n){closeSheet();return}b.disabled=true;
-    try{await S.db.doc("logs/"+l.id).update({items,priceTodo:items.filter(it=>it.name&&num(it.price)==null).length,pricedBy:S.me?.name||"",pricedAt:Date.now()});closeSheet();toast(`${n} price${n>1?"s":""} saved`)}
+    try{await S.db.doc("logs/"+l.id).update({items,priceTodo:items.filter(it=>it.name&&!hasPrice(it)).length,pricedBy:S.me?.name||"",pricedAt:Date.now()});closeSheet();toast(`${n} price${n>1?"s":""} saved`)}
     catch(err){b.disabled=false;const x=s.querySelector("#pr-err");x.hidden=false;x.textContent="Couldn't save. Ask Damo to check the latest security rules are published in Firebase."}})}
 
 /* ---------- repairs & maintenance cost report (admins): on screen, PDF or Word ---------- */
@@ -992,7 +1044,7 @@ async function addVideos(){
   const me=await requireMember();
   S.me=me;S.uid=me.uid;S.isAdmin=me.role==="admin";S.canEdit=S.isAdmin;S.isDamo=String(me.email||"").toLowerCase()===HISTORY_EDITOR;S.canWrite=me.role!=="family";
   document.body.classList.toggle("noprice",!S.isAdmin);
-  const db=makeDb("workshop_");S.db=db;S.assets=S.isAdmin?photoStore(db):null;
+  const rawDb=makeDb("workshop_"),db=secureDb(rawDb);S.db=db;S.assets=S.isAdmin?photoStore(db):null;
   db.collection("photos").onSnapshot(s=>{s.docs.forEach(d=>S.photos[d.id]=d.data().data);if(S.ready){renderList();renderDetail()}},()=>{});
   $("#addMachine").hidden=!S.canEdit;
   if(!db){S.ready=true;renderList();return}
@@ -1003,10 +1055,13 @@ async function addVideos(){
     $("#sub").textContent=`${n} machine${n===1?"":"s"}${a?` · ${a} need attention`:""}${d?` · ${d} service due`:""}`;
     renderList();renderDetail()}};
   $("#oilsBtn").hidden=false;$("#costBtn").hidden=!S.isAdmin;
-  db.collection("oils").onSnapshot(s=>{S.oils=s.docs.map(d=>({id:d.id,...d.data()}));if(S.ready)renderDetail()},()=>{});
-  db.collection("machines").onSnapshot(s=>{S.machines=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.name||"").localeCompare(b.name||""));gotM=true;done();if(S.isAdmin){splitTransPlan();addVideos()}},
+  const tidy=()=>{if(S.isAdmin&&gotM&&gotL&&S.privLoaded)setTimeout(()=>lockPrices(rawDb),1500)};
+  if(S.isAdmin)rawDb.collection("prices").onSnapshot(s=>{S.priv={};s.docs.forEach(d=>S.priv[d.id]=d.data());S.privLoaded=true;remerge();if(S.ready){renderList();renderDetail()}tidy()},
+    e=>{console.warn("prices",e);$("#lockWarn").hidden=false});
+  rawDb.collection("oils").onSnapshot(s=>{S.raw.oils=s.docs.map(d=>({id:d.id,...d.data()}));remerge();if(S.ready)renderDetail()},()=>{});
+  rawDb.collection("machines").onSnapshot(s=>{S.raw.machines=s.docs.map(d=>({id:d.id,...d.data()}));remerge();gotM=true;done();tidy();if(S.isAdmin){splitTransPlan();addVideos()}},
     ()=>{gotM=true;done()});
-  db.collection("logs").onSnapshot(s=>{S.logs=s.docs.map(d=>({id:d.id,...d.data()}));gotL=true;done()},
+  rawDb.collection("logs").onSnapshot(s=>{S.raw.logs=s.docs.map(d=>({id:d.id,...d.data()}));remerge();gotL=true;done();tidy()},
     ()=>{gotL=true;done()});
 })();
 </script>

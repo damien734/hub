@@ -41,7 +41,7 @@ h1{font-size:1.4rem;margin:2px 0}
 </main>
 <div class="bar"><form id="f"><input id="q" placeholder="Ask about loads, silos, machines…" autocomplete="off" enterkeyhint="send"><button id="go" disabled>Ask</button></form></div>
 <script type="module">
-import {requireMember,makeDb,getScanner} from "./core.js?v=202612122234";
+import {requireMember,makeDb,getScanner,applySecret} from "./core.js?v=202612122238";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const today=()=>new Date().toLocaleDateString("en-CA");
@@ -60,6 +60,9 @@ async function load(){
     once(W.collection("machines")),once(W.collection("logs")),once(W.collection("oils")),once(CH.collection("products")),once(CH.collection("labels"))]);
   const P={},SP={};let PU=[];
   if(admin){(await once(G.collection("pricing"))).forEach(x=>{if(x.v!=null)P[x.id]=x.v;if(x.spreads)SP[x.id]=x.spreads});PU=await once(CH.collection("purchases"))}
+  /* workshop prices are kept in their own admin-only store: put them back for admins */
+  if(admin){const WP={};(await once(W.collection("prices"))).forEach(x=>{const {id,...r}=x;WP[id]=r});
+    const put=(arr,k)=>arr.forEach((d,i)=>{const {id,...r}=d;arr[i]={id,...applySecret(r,WP[k+id])}});put(M,"m_");put(LG,"l_");put(OI,"o_")}
   const oilBase=(main&&main.oilBase)??42,oilRate=(main&&main.oilRate)??1.5;
   const payT=d=>d.crop==="Canola"?d.t*(1-(d.adm||0)/100):d.t;
   const cleanT=d=>Number(d.t)||0; // tonnes as delivered (incl. admix)

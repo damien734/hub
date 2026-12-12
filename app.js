@@ -1,8 +1,8 @@
 // Gunnadoo Command Centre — main app.
 // Uses Firebase Auth (logins) + Cloud Firestore (data). No build step needed.
-import { firebaseConfig, OWNER_EMAILS, OWNER_NAMES } from "./firebase-config.js?v=202612122234";
+import { firebaseConfig, OWNER_EMAILS, OWNER_NAMES } from "./firebase-config.js?v=202612122238";
 // Auto-update: if a newer version of the site has been published, reload once to get it.
-const BUILD = "202612122234";
+const BUILD = "202612122238";
 (async () => {
   try {
     if (navigator.onLine === false) return;

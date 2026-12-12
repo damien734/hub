@@ -114,6 +114,17 @@ service cloud.firestore {
             && request.resource.data.items.size() == resource.data.items.size());
       allow delete: if isHistoryEditor();
     }
+    // Workshop prices (part prices, oil prices, job costs, any text with a $ amount): admin only.
+    // Staff may record prices for a job (ids l_…) but can never read them, and can only ADD a price,
+    // never change or remove one that is already there.
+    match /workshop_prices/{id} {
+      allow read, delete: if isAdmin();
+      allow create: if isAdmin() || (canWork() && id.matches('^l_.+'));
+      allow update: if isAdmin()
+        || (canWork() && id.matches('^l_.+')
+            && request.resource.data.diff(resource.data).changedKeys().size() == 0
+            && request.resource.data.diff(resource.data).removedKeys().size() == 0);
+    }
     // Farm oils and photos: everyone reads, admin changes.
     match /workshop_oils/{id} {
       allow read: if isMember();

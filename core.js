@@ -1,9 +1,10 @@
 // Shared login + database helpers for the app pages (grain.html, chemicals.html).
-import { firebaseConfig, OWNER_EMAILS, OWNER_NAMES, RECAPTCHA_SITE_KEY } from "./firebase-config.js?v=202612032328";
+import { firebaseConfig, OWNER_EMAILS, OWNER_NAMES, RECAPTCHA_SITE_KEY } from "./firebase-config.js?v=202612122233";
 // Auto-update: if a newer version of the site has been published, reload once to get it.
-const BUILD = "202612032328";
+const BUILD = "202612122233";
 (async () => {
   try {
+    if (navigator.onLine === false) return;
     const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" });
     const v = String((await r.json()).v || "");
     const u = new URL(location.href);
@@ -13,7 +14,8 @@ const BUILD = "202612032328";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
 import {
-  getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection, onSnapshot
+  getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
+  doc, getDoc, setDoc, updateDoc, deleteDoc, collection, onSnapshot
 } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 
 const fb = initializeApp(firebaseConfig);
@@ -29,7 +31,12 @@ if (RECAPTCHA_SITE_KEY) {
   } catch (e) { console.error("App Check failed to start", e); }
 }
 const auth = getAuth(fb);
-const fs = getFirestore(fb);
+// Offline: keep a copy of the data on the phone and queue changes made with no signal.
+// Queued changes survive closing the app and are sent when the signal comes back.
+let fs;
+try { fs = initializeFirestore(fb, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) }); }
+catch (e) { console.warn("Offline storage unavailable", e); fs = getFirestore(fb); }
+registerOffline();
 
 // Resolves with { uid, email, name, role } for a signed-in, approved person.
 // Anyone else is sent back to the Command Centre login page.
@@ -50,6 +57,38 @@ export function requireMember() {
   });
 }
 
+// ---------- offline support ----------
+// The app shell is cached by sw.js so pages open with no signal.
+function registerOffline() {
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(() => {});
+}
+// Writes made with no signal only finish once the server has them, so the apps would sit on
+// "Saving…". Each write is counted, and the app is told it's done as soon as it's stored on the
+// phone (a short wait), while a badge shows what is still waiting to be sent.
+let pending = 0, failed = 0;
+function badge() {
+  let b = document.getElementById("syncBadge");
+  if (!b) {
+    b = document.createElement("div"); b.id = "syncBadge";
+    b.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);bottom:calc(12px + env(safe-area-inset-bottom));z-index:9999;padding:8px 14px;border-radius:20px;font:600 15px system-ui,sans-serif;box-shadow:0 2px 10px rgba(0,0,0,.25);max-width:92vw;text-align:center";
+    (document.body || document.documentElement).appendChild(b);
+  }
+  if (failed) { b.style.background = "#c62828"; b.style.color = "#fff"; b.textContent = `⚠ ${failed} change${failed > 1 ? "s" : ""} could not be saved – check and enter again`; b.hidden = false; b.onclick = () => { failed = 0; badge(); }; return; }
+  if (!pending) { b.hidden = true; return; }
+  b.style.background = "#e09b1a"; b.style.color = "#111"; b.onclick = null; b.hidden = false;
+  b.textContent = `⏳ ${pending} change${pending > 1 ? "s" : ""} saved on this phone – will send when there's signal`;
+}
+export const syncState = () => ({ pending, failed });
+function track(p) {
+  pending++; let told = false; const slow = setTimeout(badge, 1200);
+  // a failure the app already saw is the app's to report; one after "saved" goes on the badge
+  p.then(() => { pending--; clearTimeout(slow); badge(); },
+         (e) => { pending--; clearTimeout(slow); if (told) { failed++; console.error("Save failed", e); } badge(); });
+  // resolve the caller once the change is on the phone, or straight away if the server answers first
+  return Promise.race([p, new Promise((ok) => setTimeout(() => { told = true; ok(); }, navigator.onLine === false ? 50 : 1500))]);
+}
+addEventListener("beforeunload", (e) => { if (pending) { e.preventDefault(); e.returnValue = ""; } });
+
 // Small database helper with the same shape the apps were written against.
 // Every collection name gets a prefix (e.g. "grain_") so apps never collide.
 export function makeDb(prefix) {
@@ -57,9 +96,9 @@ export function makeDb(prefix) {
   const wrapQuery = (s) => ({ docs: s.docs.map((x) => ({ id: x.id, data: () => x.data() })), size: s.size, empty: s.empty });
   const docApi = (r) => ({
     id: r.id,
-    set: (d) => setDoc(r, d),
-    update: (d) => updateDoc(r, d),
-    delete: () => deleteDoc(r),
+    set: (d) => track(setDoc(r, d)),
+    update: (d) => track(updateDoc(r, d)),
+    delete: () => track(deleteDoc(r)),
     get: async () => wrapDoc(await getDoc(r)),
     onSnapshot: (cb, err) => onSnapshot(r, (s) => cb(wrapDoc(s)), err),
   });
@@ -73,7 +112,7 @@ export function makeDb(prefix) {
       const cr = collection(fs, prefix + name);
       return {
         doc: (id) => docApi(id ? doc(cr, id) : doc(cr)),
-        add: (d) => addDoc(cr, d),
+        add: async (d) => { const r = doc(cr); await track(setDoc(r, d)); return { id: r.id }; },
         onSnapshot: (cb, err) => onSnapshot(cr, (s) => cb(wrapQuery(s)), err),
       };
     },

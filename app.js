@@ -1,10 +1,11 @@
 // Gunnadoo Command Centre — main app.
 // Uses Firebase Auth (logins) + Cloud Firestore (data). No build step needed.
-import { firebaseConfig, OWNER_EMAILS, OWNER_NAMES } from "./firebase-config.js?v=202612032328";
+import { firebaseConfig, OWNER_EMAILS, OWNER_NAMES } from "./firebase-config.js?v=202612122233";
 // Auto-update: if a newer version of the site has been published, reload once to get it.
-const BUILD = "202612032328";
+const BUILD = "202612122233";
 (async () => {
   try {
+    if (navigator.onLine === false) return;
     const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" });
     const v = String((await r.json()).v || "");
     const u = new URL(location.href);
@@ -17,13 +18,16 @@ import {
   sendEmailVerification, sendPasswordResetEmail, signOut
 } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
 import {
-  getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection, getDocs,
+  getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection, getDocs,
   query, where, orderBy, serverTimestamp, writeBatch
 } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
-const db = getFirestore(fb);
+let db;
+try { db = initializeFirestore(fb, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) }); }
+catch (e) { db = getFirestore(fb); }
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(() => {});
 
 const ROLES = ["admin", "staff", "family"];
 const ROLE_LABEL = { admin: "Admin", staff: "Staff", family: "Family" };

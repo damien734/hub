@@ -183,7 +183,13 @@ body.staff .staffnote{display:inline!important}
    <label id="lo_var">Variety<select id="o_var"></select></label>
    <label id="l_ongr" class="hide">NGR<select id="o_ngr"></select></label>
    <label>Tonnes out<input type="number" id="o_t" step="0.01" inputmode="decimal"></label>
-   <label>Delivered to<select id="o_dest"></select></label>
+   <label>Where's it going?<select id="o_kind"><option value="sale">🚚 To a receival site / buyer</option><option value="transfer">🔁 Into another silo or bag</option><option value="feed">🐑 Used on farm (stock feed)</option></select></label>
+   <label id="lo_dest">Delivered to<select id="o_dest"></select></label>
+   <label id="lo_to" class="hide">Into silo / bag<select id="o_to"></select></label>
+   <label id="lo_feed" class="hide">Feed for (optional)<input id="o_feed" placeholder="e.g. Sheep feed mix – weaners"></label>
+   <div id="o_newBox" class="hide" style="grid-column:1/-1;border:2px dashed var(--bd);border-radius:10px;padding:8px"><b id="o_newT">New receival site</b>
+    <div class="grid" style="margin-top:4px"><label id="o_newStoreL">Type<select id="o_newStore"></select></label><label>Name<input id="o_newName" placeholder="e.g. GrainCorp Culcairn"></label></div>
+    <div class="row" style="margin:4px 0 0"><button type="button" class="p" id="o_newAdd">Add</button><button type="button" class="s" id="o_newCancel">Cancel</button></div></div>
    <label>Docket no.<input id="o_docket"></label>
    <label>Truck rego<select id="o_rego"></select></label>
    <label>Date<input type="date" id="o_date"></label>
@@ -206,7 +212,7 @@ body.staff .staffnote{display:inline!important}
    <label id="lo_ret" class="hide">Retention %<input type="number" id="o_ret" step="0.1" inputmode="decimal"></label>
    <label id="lo_fn" class="hide">Falling number (FN, sec)<input type="number" id="o_fn" step="1" inputmode="numeric"></label>
   </div>
-  <div class="mut">Receival sites are the ones on the Add screen (Stored in: Receival site). Add new ones there.</div>
+  <div class="mut">Mixing a feed ration? Do one out load for each grain, all <b>🔁 Into</b> the same silo or bag. That silo then shows each grain in it.</div>
   <div id="o_prev" class="mut" style="margin-top:8px"></div>
   <div class="row"><button class="p lg" id="o_save">Save out load</button></div>
   <div class="row"><button class="s hide" id="o_cancel">Cancel edit</button></div>
@@ -273,7 +279,7 @@ body.staff .staffnote{display:inline!important}
 </section>
 </main>
 <script type="module">
-import {requireMember,makeDb,downloads,getScanner} from "./core.js?v=202612122251";
+import {requireMember,makeDb,downloads,getScanner} from "./core.js?v=202612122315";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const fmt=(n,d=2)=>Number(n).toLocaleString("en-AU",{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -315,7 +321,7 @@ const soldOf=l=>l.reduce((a,d)=>{if(saleOf(d)!=="sold")return a;const p=priceOf(
 const admDisc=(d,c)=>{if(d.crop!=="Canola"||!d.adm)return 0;const p=c?(P[pk(d)]??P["c_"+c.id]):null,a=c?(p==null?null:adj(d.crop,d.oil,p+spreadFor(c.id,d.grade))):adjP(d);return a==null?0:a*(cleanT(d)-payT(d))};
 const adjP=d=>{const p=P[pk(d)];return p==null?null:adj(d.crop,d.oil,p+spreadFor(d.cid,d.grade))};
 const val=d=>{const p=adjP(d);return p==null?null:p*payT(d)};
-const allDel=()=>[...D,...O.map(o=>({...o,_out:true}))];
+const allDel=()=>[...D,...O.filter(o=>!(o.kind==="transfer"||o.kind==="feed")).map(o=>({...o,_out:true}))];
 const delivered=c=>allDel().filter(d=>d.cid===c.id).reduce((a,d)=>a+cleanT(d),0);
 const pid=d=>(d._out?"o:":"")+d.id;
 function clearNeed(){document.querySelectorAll("label.need").forEach(l=>{l.classList.remove("need");l.querySelector(".needmsg")?.remove()})}
@@ -327,7 +333,7 @@ function bigSaved(main,sub){document.querySelector(".bigsave")?.remove();const b
   b.innerHTML=`✓ ${esc(main)}${sub?`<small>${esc(sub)}</small>`:""}`;b.onclick=()=>b.remove();document.body.appendChild(b);
   try{navigator.vibrate&&navigator.vibrate([60,40,60])}catch(e){}setTimeout(()=>b.remove(),3500)}
 /* loads at a receival site with no docket or quality */
-function missingInfo(x,isOut){if(!isOut&&!/receival/i.test(x.store||""))return [];const m=[];if(!x.docket)m.push("docket no.");
+function missingInfo(x,isOut){if(isOut&&(x.kind==="transfer"||x.kind==="feed"))return [];if(!isOut&&!/receival/i.test(x.store||""))return [];const m=[];if(!x.docket)m.push("docket no.");
   if(x.crop==="Wheat"){if(x.prot==null)m.push("protein %");if(!x.grade)m.push("grade")}else if(x.crop==="Barley"){if(!x.grade)m.push("grade")}
   else if(x.crop==="Canola"){if(x.oil==null)m.push("oil %");if(x.adm==null)m.push("admixture %")}return m}
 const flagHtml=m=>m.length?`<div><span class="flagx">⚠ Needs ${esc(m.join(", "))}</span></div>`:"";
@@ -643,9 +649,9 @@ $("#conList").onclick=async e=>{const b=e.target.closest("button");if(!b)return;
 const wavg=(rows,k)=>{const r=rows.filter(d=>d[k]!=null),w=r.reduce((a,d)=>a+cleanT(d),0);return w?r.reduce((a,d)=>a+d[k]*cleanT(d),0)/w:null};
 const totOuts=()=>totNgr==="__none"?O.filter(o=>!o.ngr):totNgr?O.filter(o=>o.ngr===totNgr):O;
 function renderTot(){
-  const D=[...totRows(),...totOuts().flatMap(o=>[{...o,store:"Receival site",site:o.dest||"(site not set)",_out:true},{crop:o.crop,store:o.store,site:o.site,t:-o.t,_neg:true}])];
+  const D=[...totRows(),...totOuts().flatMap(o=>[o.kind==="transfer"?{...o,store:o.toStore,site:o.toSite,_xfer:true}:o.kind==="feed"?{...o,store:"Used on farm",site:o.dest||"Stock feed",_xfer:true}:{...o,store:"Receival site",site:o.dest||"(site not set)",_out:true},{crop:o.crop,store:o.store,site:o.site,t:-o.t,_neg:true}])];
   $("#totals").innerHTML=[...new Set(D.map(d=>d.crop))].map(cr=>{const rows=D.filter(d=>d.crop===cr),g={};
-   rows.forEach(d=>{const k=d.store+"|"+(d.site||"");(g[k]=g[k]||[]).push(d)});const nl=r=>r.filter(d=>!d._neg).length;
+   rows.forEach(d=>{const k=d.store+"|"+(d.site||"");(g[k]=g[k]||[]).push(d)});const nl=r=>r.filter(d=>!d._neg&&!d._xfer).length;
    const cols=cr==="Canola"?[["oil","Oil %",1],["adm","Admix %",2],["moist","Moisture %",1],["tw","TWT",1]]:cr==="Wheat"?[["prot","Protein %",1],["scr","Screenings %",2],["moist","Moisture %",1],["tw","TWT",1],["fn","FN",0]]:cr==="Barley"?[["prot","Protein %",1],["scr","Screenings %",2],["ret","Retention %",1],["moist","Moisture %",1],["tw","TWT",1]]:cr==="Faba Beans"?[["tw","TWT",1]]:[];
    const cells=r=>cols.map(([k,,dp])=>{const a=wavg(r,k);return `<td>${a!=null?fmt(a,dp):"–"}</td>`}).join("");
    const sum=r=>r.reduce((a,d)=>a+cleanT(d),0),tot=sum(rows);
@@ -654,7 +660,7 @@ function renderTot(){
   return (ha?`<div class="it" style="font-weight:700"><span>Yield ${fmt(t/ha)} t/ha</span><span class="mut">${fmt(t)} t off ${fmt(ha,1)} ha${miss?` · ${miss} paddock${miss>1?"s":""} without an area`:""}</span></div>`:"")+
     (so&&so.t?`<div class="it own" style="font-weight:700"><span>Avg $${fmt(so.v/so.t)}/t${ha?` · $${fmt((so.v-so.d)/so.t*t/ha,0)}/ha${so.t<tot-0.005?" est.":""}`:""}</span><span class="mut">${fmt(so.t)} t sold${so.t<tot-0.005?` of ${fmt(tot)} t`:""}</span></div>`:"")})()}<div class="wrap"><table><tr><th>Storage</th><th>Loads</th><th>Tonnes</th>${cols.map(c=>`<th>${c[1]}</th>`).join("")}</tr>`+
    Object.entries(g).filter(([,r])=>Math.abs(sum(r))>0.005||nl(r)).map(([k,r])=>{const [s,n]=k.split("|"),moved=r.some(d=>d._neg);return `<tr><td>${esc(s)}${n?" – "+esc(n):""}${moved?`<div class="mut">left after out loads</div>`:""}${r.some(d=>d._out)?`<div class="mut">incl. out loads from farm</div>`:""}</td><td>${nl(r)}</td><td class="tn">${fmt(sum(r))}</td>${cells(r)}</tr>`}).join("")+
-   `<tr><th>All ${esc(cr)}</th><th>${nl(rows.filter(d=>!d._out))}</th><th class="tn">${fmt(tot)}</th>${cells(rows).replace(/<td>/g,"<th>").replace(/<\/td>/g,"</th>")}</tr></table></div>${gl?`<div style="margin-top:6px">By grade: ${gl}</div>`:""}${(()=>{const v=Object.entries(rows.filter(d=>!d._neg).reduce((o,d)=>{if(d._out&&!d.variety)return o;const k=d.variety||"No variety";o[k]=(o[k]||0)+cleanT(d);return o},{})).filter(([,t])=>t>0.005);return v.length?`<div style="margin-top:4px">By variety: ${v.map(([k,t])=>`${esc(k)} ${fmt(t)} t`).join(" · ")}</div>`:""})()}<p class="mut">Averages are weighted by tonnes. Grain taken out of silos and bags is shown at the site it went to, with the quality from its docket.${cr==="Canola"?" Canola tonnes are as delivered (incl. admixture); payments are worked out on tonnes after admixture.":""}</p></div>`}).join("")||`<p class="mut">Totals appear once you add loads.</p>`;
+   `<tr><th>All ${esc(cr)}</th><th>${nl(rows.filter(d=>!d._out))}</th><th class="tn">${fmt(tot)}</th>${cells(rows).replace(/<td>/g,"<th>").replace(/<\/td>/g,"</th>")}</tr></table></div>${gl?`<div style="margin-top:6px">By grade: ${gl}</div>`:""}${(()=>{const v=Object.entries(rows.filter(d=>!d._neg&&!d._xfer).reduce((o,d)=>{if(d._out&&!d.variety)return o;const k=d.variety||"No variety";o[k]=(o[k]||0)+cleanT(d);return o},{})).filter(([,t])=>t>0.005);return v.length?`<div style="margin-top:4px">By variety: ${v.map(([k,t])=>`${esc(k)} ${fmt(t)} t`).join(" · ")}</div>`:""})()}<p class="mut">Averages are weighted by tonnes. Grain taken out of silos and bags is shown at the site it went to, with the quality from its docket.${cr==="Canola"?" Canola tonnes are as delivered (incl. admixture); payments are worked out on tonnes after admixture.":""}</p></div>`}).join("")||`<p class="mut">Totals appear once you add loads.</p>`;
   $("#s_base").value=S.oilBase;$("#s_rate").value=S.oilRate;$("#s_week").value=S.weekEnd;}
 $("#saveSet").onclick=async()=>{try{await db.doc("settings/main").set({oilBase:num("#s_base")??42,oilRate:num("#s_rate")??1.5,weekEnd:Number($("#s_week").value)});status("Settings saved.")}catch(e){status("Could not save settings.",true)}};
 $("#csv").onclick=async()=>{if(!dl){status("Download is not available in this view.",true);return}
@@ -664,9 +670,12 @@ $("#csv").onclick=async()=>{if(!dl){status("Download is not available in this vi
   try{await dl.save({filename:"grain-deliveries.csv",data:[h.join(","),...rows].join("\n")})}catch(e){}};
 /* out loads: grain taken from own silos / bags */
 const onFarm=d=>!/receival/i.test(d.store||"");
+/* out loads that stay on the farm: moved into another silo/bag, or fed out. They aren't sales. */
+const isMove=o=>o.kind==="transfer"||o.kind==="feed";
+const recvStore=()=>L.stores.find(x=>/receival/i.test(x))||"Receival site";
 const skey=d=>[d.ngr||"",d.store,d.site||"",d.crop].join("|");
 function stock(){const m={},g=d=>m[skey(d)]=m[skey(d)]||{ngr:d.ngr||"",store:d.store,site:d.site||"",crop:d.crop,inn:0,out:0};
-  D.filter(onFarm).forEach(d=>g(d).inn+=d.t);O.forEach(o=>g(o).out+=o.t);
+  D.filter(onFarm).forEach(d=>g(d).inn+=d.t);O.forEach(o=>{g(o).out+=o.t;if(o.kind==="transfer"&&o.toSite)g({ngr:o.ngr,store:o.toStore,site:o.toSite,crop:o.crop}).inn+=o.t});
   return Object.entries(m).map(([k,v])=>({k,...v,left:v.inn-v.out})).sort((a,b)=>(a.ngr+"|"+a.store+a.site+a.crop).localeCompare(b.ngr+"|"+b.store+b.site+b.crop))}
 const sname=s=>esc(s.store)+(s.site?" – "+esc(s.site):"");
 function stockQual(s){const o=O.filter(x=>skey(x)===s.k),w=k=>{const a=o.filter(x=>x[k]!=null),t=a.reduce((y,x)=>y+x.t,0);return t?a.reduce((y,x)=>y+x[k]*x.t,0)/t:null};
@@ -773,9 +782,24 @@ $("#cashList")&&($("#cashList").onclick=async e=>{const b=e.target.closest("butt
 let densOpen=false;document.addEventListener("toggle",e=>{if(e.target.id==="densBox")densOpen=e.target.open},true);
 function capForm(){const b=isBag($("#cap_store").value);$("#cap_m3l").classList.toggle("hide",b);$("#cap_tl").classList.toggle("hide",b)}
 function renderCap(){const sel=$("#cap_store");if(!sel)return;const cur=sel.value;sel.innerHTML=farmStores().map(x=>`<option${x===cur?" selected":""}>${esc(x)}</option>`).join("");capForm();
-  const r=levels();$("#capMgr").innerHTML=(r.length?`<div class="wrap"><table><tr><th>Silo / bag</th><th>Size (m³)</th><th>or Capacity (t)</th><th>Full</th></tr>`+r.map(x=>{const k=capKey(x.store,x.site);if(x.bag)return `<tr><td><b>${esc(x.site)}</b><div class="mut">${esc(x.store)}</div></td><td colspan="2"><span class="mut">Bag – size is what's put in${x.cap?` (${fmt(x.cap,1)} t)`:""}</span></td><td>${x.cap?fmt(x.left,1)+" t left":"—"}</td></tr>`;return `<tr><td><b>${esc(x.site)}</b><div class="mut">${esc(x.store)}</div></td><td><input type="number" step="any" inputmode="decimal" style="width:90px;min-height:40px" data-m3="${esc(k)}" value="${CM3[k]||""}" placeholder="m³"></td><td>${x.m3?`<b>${x.cap?fmt(x.cap,0)+" t":"—"}</b><div class="mut">${x.main?esc(x.main):"from m³"}</div>`:`<input type="number" step="1" inputmode="decimal" style="width:90px;min-height:40px" data-cap="${esc(k)}" value="${CAP[k]||""}">`}</td><td>${x.cap?fmt(x.pct,0)+"%":"—"}</td></tr>`}).join("")+`</table></div>`:`<p class="mut">No silos or bags yet.</p>`)
+  const r=levels();$("#capMgr").innerHTML=(r.length?`<div class="wrap"><table><tr><th>Silo / bag</th><th>Size (m³)</th><th>or Capacity (t)</th><th>Full</th></tr>`+r.map(x=>{const k=capKey(x.store,x.site);if(x.bag)return `<tr><td><b>${esc(x.site)}</b><div class="mut">${esc(x.store)}</div><button class="x" type="button" data-rn="${esc(x.store+"|"+x.site)}" title="Rename">✏️ Rename</button></td><td colspan="2"><span class="mut">Bag – size is what's put in${x.cap?` (${fmt(x.cap,1)} t)`:""}</span></td><td>${x.cap?fmt(x.left,1)+" t left":"—"}</td></tr>`;return `<tr><td><b>${esc(x.site)}</b><div class="mut">${esc(x.store)}</div><button class="x" type="button" data-rn="${esc(x.store+"|"+x.site)}" title="Rename">✏️ Rename</button></td><td><input type="number" step="any" inputmode="decimal" style="width:90px;min-height:40px" data-m3="${esc(k)}" value="${CM3[k]||""}" placeholder="m³"></td><td>${x.m3?`<b>${x.cap?fmt(x.cap,0)+" t":"—"}</b><div class="mut">${x.main?esc(x.main):"from m³"}</div>`:`<input type="number" step="1" inputmode="decimal" style="width:90px;min-height:40px" data-cap="${esc(k)}" value="${CAP[k]||""}">`}</td><td>${x.cap?fmt(x.pct,0)+"%":"—"}</td></tr>`}).join("")+`</table></div>`:`<p class="mut">No silos or bags yet.</p>`)
    +`<details id="densBox" style="margin-top:8px"${densOpen?" open":""}><summary><b>Grain weights (t per m³)</b> – used to turn m³ into tonnes</summary><p class="mut">Approximate starting figures – change them to suit. Where a load from that silo has a test weight (TWT) it's used instead: TWT 78 kg/hL = 0.78 t/m³.</p>
    <div class="grid">${[...new Set([...CROPS,...D.map(d=>d.crop).filter(Boolean)])].map(c=>`<label>${esc(c)}<input type="number" step="0.01" inputmode="decimal" data-dens="${esc(c)}" value="${DENS[c]??""}" placeholder="${fmt(DENS0[c]||0.75,2)}"></label>`).join("")}</div></details>`}
+/* rename a silo / bag everywhere: the list, its size, and every load in or out of it */
+$("#capMgr").addEventListener("click",e=>{const b=e.target.closest("[data-rn]");if(!b)return;const [store,site]=b.dataset.rn.split("|");const td=b.closest("td");
+  td.innerHTML=`<input value="${esc(site)}" style="min-height:40px;min-width:120px" data-rnin><div class="row" style="margin:4px 0 0"><button class="p" type="button" data-rnok="${esc(store+"|"+site)}">Save name</button><button class="s" type="button" data-rnx>Cancel</button></div>`;td.querySelector("[data-rnin]").select()});
+$("#capMgr").addEventListener("click",async e=>{if(e.target.closest("[data-rnx]")){renderCap();return}const b=e.target.closest("[data-rnok]");if(!b)return;
+  const [store,site]=b.dataset.rnok.split("|"),nm=b.closest("td").querySelector("[data-rnin]").value.trim().replace(/\s+/g," ");
+  if(!nm||nm===site){renderCap();return}
+  const clash=(L.sites[store]||[]).some(x=>x.toLowerCase()===nm.toLowerCase()&&x!==site);
+  if(clash&&b.dataset.armed!=="1"){b.dataset.armed="1";b.textContent="Already exists – tap again to merge them";return}
+  b.disabled=true;b.textContent="Renaming…";
+  try{const list=(L.sites[store]||[]).filter(x=>x!==site);if(!list.some(x=>x.toLowerCase()===nm.toLowerCase()))list.push(nm);L.sites[store]=list;await saveL();
+    const ok=capKey(store,site),nk=capKey(store,nm),cap={...CAP},m3={...CM3};if(cap[ok]!=null&&cap[nk]==null)cap[nk]=cap[ok];delete cap[ok];if(m3[ok]!=null&&m3[nk]==null)m3[nk]=m3[ok];delete m3[ok];await saveCAP(cap,m3);
+    let n=0;for(const d of D.filter(d=>d.store===store&&(d.site||"")===site)){await db.doc("deliveries/"+d.id).update({site:nm});n++}
+    for(const o of O){const up={};if(o.store===store&&(o.site||"")===site)up.site=nm;if(o.toStore===store&&o.toSite===site)up.toSite=nm;if(Object.keys(up).length){await db.doc("outloads/"+o.id).update(up);n++}}
+    status(`${site} renamed to ${nm}${n?` (${n} load${n>1?"s":""} updated)`:""}.`);renderAll()}
+  catch(er){status("Could not rename ("+(er.code||"error")+").",true);renderCap()}});
 const saveCAP=async(next,m3=CM3,dens=DENS)=>{try{await db.doc("settings/capacity").set({map:next,m3,dens});CAP=next;CM3=m3;DENS=dens;renderAll();return true}catch(e){status("Could not save capacity ("+(e.code||"error")+").",true);return false}};
 $("#capMgr").onchange=async e=>{
   const m=e.target.closest("[data-m3]");if(m){const v=m.value===""?null:Number(m.value);if(v!=null&&(!isFinite(v)||v<0)){status("Size must be cubic metres.",true);return}const n={...CM3};if(v)n[m.dataset.m3]=v;else delete n[m.dataset.m3];if(await saveCAP(CAP,n))status(`Size saved for ${m.dataset.m3.split("|")[1]}.`);return}
@@ -792,11 +816,13 @@ function renderOut(){$("#o_levels").innerHTML=levelsCard();renderCap();siteHint(
   $("#o_src").innerHTML=`<option value="">— select silo / bag —</option>`+has.map(s=>`<option value="${esc(s.k)}">${sname(s)} · ${esc(s.crop)}${s.ngr?" · NGR "+esc(ngrLbl(s.ngr)):""} · ${fmt(s.left+(eo&&s.k===skey(eo)?eo.t:0))} t left</option>`).join("");
   $("#o_src").value=has.some(s=>s.k===cur)?cur:"";
   const dc=$("#o_dest").value,ds=[...new Set(L.stores.filter(x=>/receival/i.test(x)).flatMap(x=>L.sites[x]||[]))];
-  $("#o_dest").innerHTML=`<option value="">— select receival site —</option>`+ds.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join("");if(dc&&!ds.includes(dc))$("#o_dest").insertAdjacentHTML("beforeend",`<option value="${esc(dc)}">${esc(dc)}</option>`);$("#o_dest").value=dc;oFields();
+  $("#o_dest").innerHTML=`<option value="">— select receival site —</option>`+ds.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join("")+`<option value="__new">＋ Add a new receival site…</option>`;if(dc&&dc!=="__new"&&!ds.includes(dc))$("#o_dest").insertAdjacentHTML("beforeend",`<option value="${esc(dc)}">${esc(dc)}</option>`);$("#o_dest").value=dc==="__new"?"":dc;
+  const tc=$("#o_to").value;$("#o_to").innerHTML=`<option value="">— select silo / bag —</option>`+farmStores().map(stn=>{const ss=[...new Set([...(L.sites[stn]||[]),...st.filter(x=>x.store===stn).map(x=>x.site)])].filter(Boolean);return ss.length?`<optgroup label="${esc(stn)}">${ss.map(si=>`<option value="${esc(stn+"|"+si)}">${esc(si)}</option>`).join("")}</optgroup>`:""}).join("")+`<option value="__new">＋ New silo or bag…</option>`;$("#o_to").value=[...$("#o_to").options].some(o=>o.value===tc)&&tc!=="__new"?tc:"";
+  oFields();oKind();
   const rows=st.filter(s=>s.inn>0);
   $("#o_stock").innerHTML=stockCard(rows);
   const r=[...O].sort((a,b)=>(b.date||"").localeCompare(a.date||"")||(b.ts||0)-(a.ts||0)).filter((o,i)=>i<40||missingInfo(o,true).length);
-  $("#o_list").innerHTML=r.length?`<span class="big">Recent out loads</span>`+r.map(o=>`<div class="card cr-${esc(String(o.crop).replace(/\s/g,""))}${missingInfo(o,true).length?" flagged":""}">${flagHtml(missingInfo(o,true))}<div class="it"><b>${esc(o.date)} · ${esc(o.crop)}</b><b>${fmt(o.t)} t</b></div><div class="mut">From ${sname(o)}${o.dest?" → "+esc(o.dest):""}${o.docket?" · Docket "+esc(o.docket):""}${o.rego?" · Rego "+esc(o.rego):""}${o.ngr?" · NGR "+esc(ngrLbl(o.ngr)):""}</div>${oq(o)?`<div>${oq(o)}</div>`:`<div class="mut">No docket quality yet. Tap Edit to scan or enter it.</div>`}${owner()?`<div><span class="tag" style="font-weight:700">${saleOf({...o,_out:true})==="sold"?"💲 Sold":"🌾 Warehouse"}</span> ${(()=>{const c=C.find(x=>x.id===o.cid);return c?`<span class="tag">Contract ${esc(c.no)}</span>`:o.cash?cashTag(o):`<span class="tag">Uncontracted</span>`})()}</div>`:""}${priceBreak(o,true)}${payLine(o,true)}${o.byName?`<div class="mut">Entered by ${esc(o.byName)}${o.ts?` · ${stamp(o.ts)}`:""}${o.editedBy?` · edited by ${esc(o.editedBy)}${o.editedAt?` ${stamp(o.editedAt)}`:""}`:""}</div>`:""}<div class="row" style="margin-top:2px"><button class="x" data-oe="${o.id}">Edit</button>${owner()?`<button class="x" data-ox="${o.id}">Delete</button>`:""}</div></div>`).join(""):"";
+  $("#o_list").innerHTML=r.length?`<span class="big">Recent out loads</span>`+r.map(o=>`<div class="card cr-${esc(String(o.crop).replace(/\s/g,""))}${missingInfo(o,true).length?" flagged":""}">${flagHtml(missingInfo(o,true))}<div class="it"><b>${esc(o.date)} · ${esc(o.crop)}</b><b>${fmt(o.t)} t</b></div><div class="mut">From ${sname(o)}${o.kind==="transfer"?` → 🔁 <b>${esc(o.toStore)} – ${esc(o.toSite)}</b>`:o.kind==="feed"?` → 🐑 <b>${esc(o.dest||"Stock feed")}</b>`:o.dest?" → "+esc(o.dest):""}${o.docket?" · Docket "+esc(o.docket):""}${o.rego?" · Rego "+esc(o.rego):""}${o.ngr?" · NGR "+esc(ngrLbl(o.ngr)):""}</div>${oq(o)?`<div>${oq(o)}</div>`:isMove(o)?"":`<div class="mut">No docket quality yet. Tap Edit to scan or enter it.</div>`}${owner()&&!isMove(o)?`<div><span class="tag" style="font-weight:700">${saleOf({...o,_out:true})==="sold"?"💲 Sold":"🌾 Warehouse"}</span> ${(()=>{const c=C.find(x=>x.id===o.cid);return c?`<span class="tag">Contract ${esc(c.no)}</span>`:o.cash?cashTag(o):`<span class="tag">Uncontracted</span>`})()}</div>`:""}${priceBreak(o,true)}${payLine(o,true)}${o.byName?`<div class="mut">Entered by ${esc(o.byName)}${o.ts?` · ${stamp(o.ts)}`:""}${o.editedBy?` · edited by ${esc(o.editedBy)}${o.editedAt?` ${stamp(o.editedAt)}`:""}`:""}</div>`:""}<div class="row" style="margin-top:2px"><button class="x" data-oe="${o.id}">Edit</button>${owner()?`<button class="x" data-ox="${o.id}">Delete</button>`:""}</div></div>`).join(""):"";
   outPrev()}
 const oq=o=>[o.variety?esc(o.variety):"",o.grade?`Grade ${esc(o.grade)}`:"",o.prot!=null?`Protein ${fmt(o.prot,1)}%`:"",o.scr!=null?`Screenings ${fmt(o.scr,1)}%`:"",o.oil!=null?`Oil ${fmt(o.oil,1)}%`:"",o.adm!=null?`Admix ${fmt(o.adm)}%`:"",o.moist!=null?`Moisture ${fmt(o.moist,1)}%`:"",o.tw!=null?`TWT ${fmt(o.tw,1)}`:"",o.ret!=null?`Retention ${fmt(o.ret,1)}%`:"",o.fn!=null?`FN ${fmt(o.fn,0)}`:""].filter(Boolean).join(" · ");
 const oSrc=()=>stock().find(x=>x.k===$("#o_src").value);
@@ -806,8 +832,28 @@ function oFields(){const s=oSrc(),c=s?s.crop:"";{const cv=$("#o_var").value;let 
   const g=$("#o_grade"),gv=g.value;g.innerHTML=`<option value="">— select —</option>`+(L.grades[c]||[]).map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join("");if(gv&&!(L.grades[c]||[]).includes(gv))g.insertAdjacentHTML("beforeend",`<option value="${esc(gv)}">${esc(gv)}</option>`);g.value=gv;
   const cs=$("#o_con"),cv=cs.value;cs.innerHTML=`<option value="">None / not contracted</option><option value="__cash">💵 Cash sale (no contract)</option>`+C.filter(x=>x.crop===c&&(!x.ngr||!s||!s.ngr||x.ngr===s.ngr)).map(x=>`<option value="${x.id}">${esc(x.no)} – ${esc(x.buyer)} (${fmt(x.qty-delivered(x),0)} t left)</option>`).join("");cs.value=[...cs.options].some(o=>o.value===cv)?cv:"";conUI("o")}
 function oClear(){$("#o_var").value="";conFill("o",{});setSale("o","warehouse");["o_price","o_t","o_docket","o_prot","o_scr","o_oil","o_adm","o_moist","o_tw","o_ret","o_fn"].forEach(i=>$("#"+i).value="");$("#o_grade").value="";$("#o_con").value=""}
+function oKind(){const k=$("#o_kind").value,mv=k!=="sale";
+  $("#lo_dest").classList.toggle("hide",mv);$("#lo_to").classList.toggle("hide",k!=="transfer");$("#lo_feed").classList.toggle("hide",k!=="feed");
+  $("#o_saleSeg").parentElement.classList.toggle("hide",mv);$("#o_con").closest("label").classList.toggle("hide",mv);
+  if(mv){$("#lo_price").classList.add("hide");$("#o_cashBox").classList.add("hide");["lo_prot","lo_scr","lo_grade","lo_oil","lo_adm","lo_moist","lo_tw","lo_ret","lo_fn"].forEach(id=>$("#"+id).classList.add("hide"))}
+  else{setSale("o",oSale)}
+  $("#o_save").textContent=(editO?"Update ":"Save ")+(k==="transfer"?"transfer":k==="feed"?"feed-out":"out load")}
+$("#o_kind").onchange=()=>{oFields();oKind();$("#o_newBox").classList.add("hide")};
+/* add a new receival site or a new silo / bag right here */
+let newFor="";
+function newSiteBox(kind){newFor=kind;const recv=kind==="dest";$("#o_newT").textContent=recv?"New receival site":"New silo or bag";
+  $("#o_newStoreL").classList.toggle("hide",recv);$("#o_newStore").innerHTML=farmStores().map(x=>`<option>${esc(x)}</option>`).join("");
+  $("#o_newName").value="";$("#o_newName").placeholder=recv?"e.g. GrainCorp Culcairn":"e.g. Feed silo, Silo 5";$("#o_newBox").classList.remove("hide");$("#o_newName").focus()}
+$("#o_dest").addEventListener("change",e=>{if(e.target.value==="__new"){e.target.value="";newSiteBox("dest")}});
+$("#o_to").addEventListener("change",e=>{if(e.target.value==="__new"){e.target.value="";newSiteBox("to")}});
+$("#o_newCancel").onclick=()=>$("#o_newBox").classList.add("hide");
+$("#o_newAdd").onclick=async()=>{const nm=$("#o_newName").value.trim().replace(/\s+/g," ");if(!nm){need("o_newName","Type the name.");return}
+  const stn=newFor==="dest"?recvStore():$("#o_newStore").value;if(!stn){status("Add an on-farm storage type first (Totals → Silos & bags).",true);return}
+  if(newFor==="dest"&&!L.stores.includes(stn))L.stores.push(stn);
+  L.sites[stn]=L.sites[stn]||[];const hit=L.sites[stn].find(x=>x.toLowerCase()===nm.toLowerCase());if(!hit){L.sites[stn].push(nm);await saveL()}
+  $("#o_newBox").classList.add("hide");renderOut();if(newFor==="dest")$("#o_dest").value=hit||nm;else $("#o_to").value=stn+"|"+(hit||nm);status(`${hit||nm} ${hit?"is already there":"added"}.`)};
 function oEndEdit(){editO=null;$("#oTitle").textContent="Out load";$("#o_save").textContent="Save out load";$("#o_cancel").classList.add("hide")}
-$("#o_cancel").onclick=()=>{oEndEdit();oClear();renderOut()};
+$("#o_cancel").onclick=()=>{oEndEdit();oClear();$("#o_kind").value="sale";renderOut()};
 function outPrev(){const s=oSrc(),t=num("#o_t");$("#o_prev").textContent=s&&t?`${fmt(Math.max(oAvail(s)-t,0))} t left in ${s.site||s.store} after this load${t>oAvail(s)+0.005?" (more than is stored)":""}`:""}
 $("#o_src").onchange=()=>{oFields();outPrev()};$("#o_t").oninput=outPrev;
 $("#o_save").onclick=async()=>{const s=stock().find(x=>x.k===$("#o_src").value),t=num("#o_t"),date=$("#o_date").value,nm=$("#f_name").value.trim();
@@ -816,28 +862,35 @@ $("#o_save").onclick=async()=>{const s=stock().find(x=>x.k===$("#o_src").value),
   if(!t||t<=0){need("o_t","Enter the tonnes.");return}
   if(!date){need("o_date","Enter the date.");return}
   if(t>oAvail(s)+0.005){need("o_t",`Only ${fmt(oAvail(s))} t left in ${s.site||s.store}.`);return}
+  const kind=$("#o_kind").value,[toStore,toSite]=($("#o_to").value||"|").split("|");
+  if(kind==="transfer"&&!toSite){need("o_to","Choose the silo or bag it's going into.");return}
+  if(kind==="transfer"&&toStore===s.store&&toSite===s.site){need("o_to","That's the same silo it's coming out of.");return}
   if(!db){status("Saving is not available in this view.",true);return}
   const ongr=s.ngr||null;
   const vq=id=>$("#lo_"+id.slice(2)).classList.contains("hide")?null:num("#"+id);
-  const rec={ngr:ongr,date,crop:s.crop,store:s.store,site:s.site,t,dest:$("#o_dest").value.trim()||null,docket:$("#o_docket").value.trim(),rego:$("#o_rego").value.trim().toUpperCase(),
+  const rec={ngr:ongr,date,crop:s.crop,store:s.store,site:s.site,t,dest:kind==="feed"?($("#o_feed").value.trim()||"Stock feed"):kind==="transfer"?null:($("#o_dest").value.trim()||null),
+    kind:kind==="sale"?null:kind,toStore:kind==="transfer"?toStore:null,toSite:kind==="transfer"?toSite:null,docket:$("#o_docket").value.trim(),rego:$("#o_rego").value.trim().toUpperCase(),
     variety:$("#o_var").value||null,sale:oSale,...conRead("o"),prot:vq("o_prot"),scr:vq("o_scr"),oil:vq("o_oil"),adm:vq("o_adm"),moist:vq("o_moist"),tw:vq("o_tw"),ret:vq("o_ret"),fn:vq("o_fn"),grade:$("#lo_grade").classList.contains("hide")?null:($("#o_grade").value||null)};
+  if(kind!=="sale"){Object.assign(rec,{sale:null,cid:null,cash:false,buyer:null,pbasis:null,pdays:null})}
   {const c=C.find(x=>x.id===rec.cid);if(c&&c.ngr&&ongr&&c.ngr!==ongr){need("o_con",`Contract ${c.no} is under NGR ${ngrLbl(c.ngr)}, but this grain is NGR ${ngrLbl(ongr)}.`);return}}
-  if(owner()&&oSale==="sold"&&num("#o_price")==null&&!rec.cid){need("o_price","Enter the sold price, or pick the contract it was sold on.");return}
+  if(kind==="sale"&&owner()&&oSale==="sold"&&num("#o_price")==null&&!rec.cid){need("o_price","Enter the sold price, or pick the contract it was sold on.");return}
   const old=editO&&O.find(x=>x.id===editO);let oid=old?old.id:null;
   try{if(old){if(!owner())keepCash(rec,old);await db.doc("outloads/"+old.id).set({...rec,ts:old.ts,by:old.by,byName:old.byName||nm,editedBy:nm,editedAt:Date.now(),...(old.paid?{paid:true}:{})})}
    else{const ref=db.collection("outloads").doc();oid=ref.id;await ref.set({...rec,ts:Date.now(),by:myId,byName:nm})}
-   {const p=oSale==="sold"&&!rec.cid?num("#o_price"):null,pr=db.doc("pricing/o_"+oid);
+   {const p=kind==="sale"&&oSale==="sold"&&!rec.cid?num("#o_price"):null,pr=db.doc("pricing/o_"+oid);
      if(owner()){if(p!=null)await pr.set({v:p});else if(old)await pr.delete().catch(()=>{})}
      else if(p!=null)await pr.set({v:p}).catch(()=>status("The out load saved, but the price couldn't be saved. Tell Damo.",true))}
    rememberRego($("#o_rego").value);
-   $("#o_toast").textContent=`Saved ✓ ${fmt(t)} t ${s.crop} out of ${s.site||s.store}`;clearNeed();bigSaved(old?"Out load updated":"Out load saved",`${fmt(t)} t ${s.crop} out of ${s.site||s.store}`);status("");oEndEdit();oClear();$("#oScanMsg").classList.add("hide");renderOut()}
+   const what=kind==="transfer"?`${fmt(t)} t ${s.crop} from ${s.site||s.store} into ${toSite}`:kind==="feed"?`${fmt(t)} t ${s.crop} fed out from ${s.site||s.store}`:`${fmt(t)} t ${s.crop} out of ${s.site||s.store}`;
+   $("#o_toast").textContent=`Saved ✓ ${what}`;clearNeed();bigSaved(kind==="transfer"?(old?"Transfer updated":"Transfer saved"):kind==="feed"?"Feed-out saved":(old?"Out load updated":"Out load saved"),what);status("");oEndEdit();oClear();$("#oScanMsg").classList.add("hide");renderOut()}
   catch(e){status("Could not save ("+(e.code||"error")+"). Family logins are view only.",true)}};
 $("#o_list").onclick=async e=>{const b=e.target.closest("button");if(!b)return;if(await payBtn(b))return;
   if(b.dataset.oe){const o=O.find(x=>x.id===b.dataset.oe);if(!o)return;editO=o.id;renderOut();$("#o_src").value=skey(o);oFields();
     $("#o_t").value=o.t??"";setRego($("#o_rego"),o.rego||"");$("#o_docket").value=o.docket||"";$("#o_date").value=o.date||today();
-    if(o.dest&&![...$("#o_dest").options].some(x=>x.value===o.dest))$("#o_dest").insertAdjacentHTML("beforeend",`<option value="${esc(o.dest)}">${esc(o.dest)}</option>`);$("#o_dest").value=o.dest||"";
+    $("#o_kind").value=o.kind||"sale";$("#o_feed").value=o.kind==="feed"?(o.dest||""):"";if(o.kind==="transfer"){const v=o.toStore+"|"+o.toSite;if(![...$("#o_to").options].some(x=>x.value===v))$("#o_to").insertAdjacentHTML("beforeend",`<option value="${esc(v)}">${esc(o.toSite)}</option>`);$("#o_to").value=v}
+    if(o.kind!=="feed"&&o.dest&&![...$("#o_dest").options].some(x=>x.value===o.dest))$("#o_dest").insertAdjacentHTML("beforeend",`<option value="${esc(o.dest)}">${esc(o.dest)}</option>`);$("#o_dest").value=o.dest||"";
     ["prot","scr","oil","adm","moist","tw","ret","fn"].forEach(k=>$("#o_"+k).value=o[k]??"");oFields();setOVar(o.crop,o.variety||"");$("#o_grade").value=o.grade||"";conFill("o",o);setSale("o",saleOf({...o,_out:true}));$("#o_price").value=owner()?(P["o_"+o.id]??""):"";conUI("o");
-    $("#oTitle").textContent="Edit out load";$("#o_save").textContent="Update out load";$("#o_cancel").classList.remove("hide");outPrev();$("#t-out").scrollIntoView({behavior:"smooth"});return}
+    $("#oTitle").textContent="Edit out load";$("#o_save").textContent="Update out load";$("#o_cancel").classList.remove("hide");oKind();outPrev();$("#t-out").scrollIntoView({behavior:"smooth"});return}
   if(!b.dataset.ox)return;
   if(b.dataset.armed!=="1"){b.dataset.armed="1";b.textContent="Tap again to delete";return}
   try{await db.doc("outloads/"+b.dataset.ox).delete()}catch(er){status("Could not delete.",true)}};

@@ -1,8 +1,8 @@
 // Gunnadoo Command Centre — main app.
 // Uses Firebase Auth (logins) + Cloud Firestore (data). No build step needed.
-import { firebaseConfig, OWNER_EMAILS, OWNER_NAMES } from "./firebase-config.js?v=202612122251";
+import { firebaseConfig, OWNER_EMAILS, OWNER_NAMES } from "./firebase-config.js?v=202612122315";
 // Auto-update: if a newer version of the site has been published, reload once to get it.
-const BUILD = "202612122251";
+const BUILD = "202612122315";
 (async () => {
   try {
     if (navigator.onLine === false) return;
@@ -22,7 +22,7 @@ import {
   query, where, orderBy, serverTimestamp, writeBatch
 } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 
-import { loadFarm, grain, workshop, spray, today } from "./farmdata.js?v=202612122251";
+import { loadFarm, grain, workshop, spray, today } from "./farmdata.js?v=202612122315";
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 let db;
@@ -370,7 +370,7 @@ function reportFY() {
     const sold = g.sales.filter((d) => inFY(d.date) && g.saleOf(d) === "sold"), byN = {};
     sold.forEach((d) => { const k = ngrName(d.ngr) + "|" + d.crop, x = (byN[k] = byN[k] || { t: 0, v: 0, paid: 0, owe: 0, np: 0 }), v = g.valueOf(d); x.t += g.cleanT(d); if (v == null) { x.np++; return; } x.v += v; d.paid ? (x.paid += v) : (x.owe += v); });
     const wh = g.sales.filter((d) => d.date && d.date <= b && g.saleOf(d) !== "sold"), whC = {}; wh.forEach((d) => (whC[d.crop] = (whC[d.crop] || 0) + g.cleanT(d)));
-    const farm = {}; F.D.filter((d) => g.onFarm(d) && !d._out && d.date && d.date <= b).forEach((d) => (farm[d.crop] = (farm[d.crop] || 0) + g.cleanT(d))); F.O.filter((o) => o.date && o.date <= b).forEach((o) => (farm[o.crop] = (farm[o.crop] || 0) - g.cleanT(o)));
+    const farm = {}; F.D.filter((d) => g.onFarm(d) && !d._out && d.date && d.date <= b).forEach((d) => (farm[d.crop] = (farm[d.crop] || 0) + g.cleanT(d))); F.O.filter((o) => o.date && o.date <= b && o.kind !== "transfer").forEach((o) => (farm[o.crop] = (farm[o.crop] || 0) - g.cleanT(o)));
     const pu = F.purch.filter((p) => inFY(p.date)), pB = {}; pu.forEach((p) => { const k = (F.chems || {})[p.productId] || p.productId; pB[k] = (pB[k] || 0) + (+p.totalExGst || 0); });
     const undated = F.purch.filter((p) => !p.date).length;
     const ws = {}; F.logs.filter((l) => inFY(l.date)).forEach((l) => { const c = w.logCost(l); if (!c) return; const k = (F.machines.find((m) => m.id === l.machineId) || {}).name || "?"; ws[k] = (ws[k] || 0) + c; });

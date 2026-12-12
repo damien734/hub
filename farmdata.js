@@ -52,7 +52,8 @@ export function grain(F) {
   const onFarm = (d) => !/receival/i.test(d.store || "");
   const all = [...F.D, ...F.O];
   // sales = loads delivered to a buyer: receival-site deliveries plus out loads
-  const sales = all.filter((d) => d._out || !onFarm(d));
+  const isMove = (o) => o.kind === "transfer" || o.kind === "feed";   // stays on the farm: not a sale
+  const sales = all.filter((d) => (d._out && !isMove(d)) || (!d._out && !onFarm(d)));
   const tdays = (c) => { const n = parseInt(c.terms, 10); return Number.isFinite(n) ? n : (c.days != null ? c.days : (c.basis === "eow" ? 0 : null)); };
   const termsOf = (d) => { if (d.cash) { if (d.pdays == null && d.pbasis !== "eow") return null; return { n: d.pdays ?? 0, eow: d.pbasis === "eow" }; }
     const c = d.cid && F.C.find((x) => x.id === d.cid); return c && tdays(c) != null ? { n: tdays(c), eow: c.basis === "eow" } : null; };
@@ -64,6 +65,7 @@ export function grain(F) {
     const m = {};
     F.D.filter(onFarm).forEach((d) => { const k = d.store + "|" + (d.site || ""), x = (m[k] = m[k] || { store: d.store, site: d.site || "", inn: 0, out: 0, crops: {} }); x.inn += cleanT(d); x.crops[d.crop] = (x.crops[d.crop] || 0) + cleanT(d); });
     F.O.forEach((o) => { const k = o.store + "|" + (o.site || ""), x = (m[k] = m[k] || { store: o.store, site: o.site || "", inn: 0, out: 0, crops: {} }); x.out += cleanT(o); x.crops[o.crop] = (x.crops[o.crop] || 0) - cleanT(o); });
+    F.O.filter((o) => o.kind === "transfer" && o.toSite).forEach((o) => { const k = o.toStore + "|" + o.toSite, x = (m[k] = m[k] || { store: o.toStore, site: o.toSite, inn: 0, out: 0, crops: {} }); x.inn += cleanT(o); x.crops[o.crop] = (x.crops[o.crop] || 0) + cleanT(o); });
     return Object.entries(m).map(([k, x]) => { const left = x.inn - x.out, main = Object.keys(x.crops).sort((a, b) => x.crops[b] - x.crops[a])[0];
       const bag = /bag/i.test(x.store); let cap = bag ? x.inn : Number(F.CAP[k]) || 0; const m3 = Number(F.CM3[k]) || 0;
       if (!bag && m3 && main) cap = m3 * (Number(F.DENS[main]) || DENS0[main] || 0.75);

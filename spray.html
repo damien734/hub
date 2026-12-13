@@ -58,6 +58,10 @@ button.danger{color:var(--bad);border-color:var(--bad)}
 .chip{border:1px solid var(--line);border-radius:20px;padding:8px 12px;background:var(--panel);font-weight:600;min-height:40px}
 .chip.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 .prod{border:1px solid var(--line);border-radius:8px;padding:10px;display:grid;gap:8px}
+.cb{position:relative}.sugg{position:absolute;left:0;right:0;top:100%;z-index:20;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.18);max-height:300px;overflow:auto}
+.sugg button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;min-height:48px;font-weight:600}
+.sugg button small{display:block;font-weight:400;color:var(--muted)}
+.say{border-left:6px solid #39938E}
 .prod .lab{font-size:.85rem;color:var(--muted);background:var(--accent-soft);border-radius:6px;padding:6px 8px}
 .need{border-color:var(--bad)!important;background:var(--bad-soft)!important}
 .needmsg{color:var(--bad);font-weight:700}
@@ -91,12 +95,16 @@ dialog .in{padding:16px;display:grid;gap:10px;max-height:85vh;overflow:auto}
  <!-- ================= NEW / EDIT ================= -->
  <section id="t-new" class="tabp">
   <div id="editNote" class="card hide" style="border-left:6px solid var(--warn)"></div>
+  <div class="card say">
+   <div class="sec">🎤 Tell me about the spray</div>
+   <div class="muted" style="font-size:.88rem">Say it in your own words and the form fills itself in. Tap the mic (or the 🎤 on your keyboard) and say something like: <i>"Sprayed Home 1 and Home 2 this morning, Roundup at 1.5 litres and Hammer 30 mils, 80 litres water, Goldacres, coarse droplets, for ryegrass and radish."</i></div>
+   <textarea id="say" placeholder="Type or talk here…"></textarea>
+   <div class="row"><button type="button" id="sayMic">🎙 Talk</button><button type="button" class="primary" id="sayGo">✨ Fill in the form</button><span class="muted" id="sayMsg"></span></div>
+  </div>
   <div class="card">
    <div class="sec"><span class="n">1</span>When</div>
    <div class="grid">
     <label>Date<input type="date" id="f_date"></label>
-    <label>Start time<input type="time" id="f_start"></label>
-    <label>Finish time<input type="time" id="f_end"></label>
    </div>
   </div>
 
@@ -108,7 +116,7 @@ dialog .in{padding:16px;display:grid;gap:10px;max-height:85vh;overflow:auto}
    <div class="grid">
     <label>Area sprayed (ha)<input type="number" id="f_ha" step="0.1" inputmode="decimal"></label>
     <label>What was sprayed<select id="f_sit"><option>Crop</option><option>Fallow</option><option>Pasture</option><option>Fence line / non-crop</option><option>Pre-sowing knockdown</option><option>Seed treatment</option><option>Other</option></select></label>
-    <label>Crop<input id="f_crop" list="cropList" placeholder="e.g. Wheat"></label>
+    <label>Crop<input id="f_crop" list="cropList" placeholder="e.g. Wheat"><span class="muted" id="cropNote" style="font-weight:400;font-size:.8rem"></span></label>
     <label>Crop stage<input id="f_stage" placeholder="e.g. 3-leaf, GS31"></label>
    </div>
    <label>Target weeds / pests / disease<input id="f_target" placeholder="e.g. Ryegrass, wild radish"></label>
@@ -118,7 +126,9 @@ dialog .in{padding:16px;display:grid;gap:10px;max-height:85vh;overflow:auto}
   <div class="card">
    <div class="sec"><span class="n">3</span>Tank mix</div>
    <div id="prods"></div>
-   <button type="button" id="addProd">＋ Add a chemical</button>
+   <button type="button" id="addProd">＋ Add another chemical</button>
+   <input type="file" id="scanCam" accept="image/*" capture="environment" class="hide"><input type="file" id="scanPick" accept="image/*" class="hide">
+   <div class="muted" id="scanMsg"></div>
    <div class="grid">
     <label>Water rate (L/ha)<input type="number" id="f_water" step="1" inputmode="decimal" placeholder="e.g. 80"></label>
     <label>Tank size (L)<input type="number" id="f_tank" step="1" inputmode="decimal" placeholder="e.g. 4000"></label>
@@ -140,31 +150,23 @@ dialog .in{padding:16px;display:grid;gap:10px;max-height:85vh;overflow:auto}
 
   <div class="card">
    <div class="sec"><span class="n">5</span>Weather</div>
-   <div class="row"><button type="button" id="wxNow" class="primary">🌤 Fill in the weather now</button><span class="muted" id="wxMsg"></span></div>
-   <div class="muted" style="font-size:.85rem">From a weather model for your farm, so it's an estimate. Check it against your own wind meter and change anything that's off.</div>
-   <b>At the start</b>
+   <div class="row"><button type="button" id="wxNow">🌤 Refresh the weather</button><span class="muted" id="wxMsg"></span></div>
+   <div class="muted" style="font-size:.85rem">Filled in by itself when you start a record, from a weather model for your farm, so it's an estimate. Check it against your own wind meter and change anything that's off.</div>
    <div class="grid">
     <label>Wind (km/h)<input type="number" id="w_ws" step="0.5" inputmode="decimal"></label>
     <label>Wind from<select id="w_wd"><option value="">—</option></select></label>
     <label>Gusts (km/h)<input type="number" id="w_wg" step="0.5" inputmode="decimal"></label>
     <label>Temp (°C)<input type="number" id="w_t" step="0.1" inputmode="decimal"></label>
     <label>Humidity (%)<input type="number" id="w_rh" step="1" inputmode="decimal"></label>
-    <label>Rain expected?<select id="w_rain"><option value="">—</option><option>No</option><option>Yes – within 6 hrs</option><option>Yes – within 24 hrs</option></select></label>
    </div>
    <div id="dtBox"></div>
    <label class="row" style="color:var(--ink);font-weight:600"><input type="checkbox" id="w_inv" style="width:24px;min-height:24px"> Surface temperature inversion suspected (still, cold morning, fog or dust hanging)</label>
-   <b>At the finish / any big changes</b>
-   <div class="grid">
-    <label>Wind at finish (km/h)<input type="number" id="w2_ws" step="0.5" inputmode="decimal"></label>
-    <label>Wind from<select id="w2_wd"><option value="">—</option></select></label>
-    <label>Temp at finish (°C)<input type="number" id="w2_t" step="0.1" inputmode="decimal"></label>
-   </div>
-   <label>Weather changes during the job<input id="w_changes" placeholder="e.g. wind swung to the S at 11am, stopped for 30 min"></label>
+   <label>Any big wind or temperature change while spraying? (optional)<input id="w_changes" placeholder="e.g. wind swung to the S at 11am, stopped for 30 min"></label>
   </div>
 
   <div class="card">
    <div class="sec"><span class="n">6</span>Withholding &amp; safety</div>
-   <div class="muted" style="font-size:.85rem">Fill these in from the labels (the label info for each chemical is shown above). The longest one counts.</div>
+   <div class="muted" style="font-size:.85rem" id="whpNote">Filled in from the labels for the crop, using the longest of the chemicals in the mix. Change them if needed.</div>
    <div class="grid">
     <label>Harvest WHP (days)<input type="number" id="h_whp" step="1" inputmode="numeric"></label>
     <label>Grazing WHP (days)<input type="number" id="g_whp" step="1" inputmode="numeric"></label>
@@ -231,7 +233,7 @@ dialog .in{padding:16px;display:grid;gap:10px;max-height:85vh;overflow:auto}
 <datalist id="sprayerList"></datalist><datalist id="nozzleList"></datalist><datalist id="opList"></datalist>
 
 <script type="module">
-import {requireMember,makeDb} from "./core.js?v=202612122315";
+import {requireMember,makeDb,getScanner} from "./core.js?v=202612131106";
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const num=v=>{if(v==null||v==="")return null;const n=Number(String(v).replace(/,/g,""));return isFinite(n)?n:null};
@@ -257,10 +259,10 @@ let me,isAdm=false,canWork=false,db,G,CH;
 let JOBS=[],PROD=new Map(),LABEL=new Map(),PURCH=[],L={},PA={},PC={},FM=[],SET={},editId=null,selPads=new Set();
 
 /* ---------- start ---------- */
-me=await requireMember();isAdm=me.role==="admin";canWork=me.role!=="family";
+me=await requireMember();isAdm=me.role==="admin";canWork=me.role!=="family";me.name=me.name||me.email||"";
 $$(".adm").forEach(x=>x.classList.toggle("hide",!isAdm));
 db=makeDb("spray_");G=makeDb("grain_");CH=makeDb("chem_");
-DIRS.forEach(d=>{$("#w_wd").insertAdjacentHTML("beforeend",`<option>${d}</option>`);$("#w2_wd").insertAdjacentHTML("beforeend",`<option>${d}</option>`)});
+DIRS.forEach(d=>{$("#w_wd").insertAdjacentHTML("beforeend",`<option>${d}</option>`)});
 
 function go(t){$$(".tabs button").forEach(b=>b.classList.toggle("on",b.dataset.tab===t));$$(".tabp").forEach(s=>s.classList.toggle("hide",s.id!=="t-"+t));if(t==="list")renderList();if(t==="use")renderUse();if(t==="set")fillSet();window.scrollTo(0,0)}
 $$(".tabs button").forEach(b=>b.onclick=()=>go(b.dataset.tab));
@@ -268,37 +270,82 @@ $$(".tabs button").forEach(b=>b.onclick=()=>go(b.dataset.tab));
 /* ---------- paddocks (shared with the Grain Tracker) ---------- */
 const padList=()=>[...new Set([...(L.paddocks||[]),...JOBS.flatMap(j=>j.paddocks||[])])].filter(Boolean).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
 const pfarm=p=>(L.pfarm||{})[p]||"";
-const padCrop=(p,dt)=>{const y=String(dt||today()).slice(0,4),a=(PC[y]||{})[p];return (a&&a.crop)||((L.pcrops||{})[y]||{})[p]||""};
+/* the cropping year rolls over in February: a January spray is still last year's crop */
+const cropYear=dt=>{const d=String(dt||today()),y=+d.slice(0,4),m=+d.slice(5,7);return String(m>=2?y:y-1)};
+const padCrop=(p,dt)=>{const y=cropYear(dt),a=(PC[y]||{})[p];return (a&&a.crop)||((L.pcrops||{})[y]||{})[p]||""};
 function renderPads(){const fm=$("#f_farm").value,list=padList().filter(p=>!fm||pfarm(p)===fm||selPads.has(p));
   $("#padChips").innerHTML=list.length?list.map(p=>`<button type="button" class="chip${selPads.has(p)?" on":""}" data-pad="${esc(p)}">${esc(p)}${PA[p]?` <span style="opacity:.7;font-weight:400">${fmt(PA[p],0)} ha</span>`:""}</button>`).join(""):`<span class="muted">No paddocks yet – add them in the Grain Tracker, or type one below.</span>`;
   const fs=$("#f_farm"),cur=fs.value;fs.innerHTML=`<option value="">All farms</option>`+FM.map(f=>`<option${f.name===cur?" selected":""}>${esc(f.name)}</option>`).join("");fs.closest("label").classList.toggle("hide",!FM.length)}
 function padsChanged(){const ps=[...selPads],ha=ps.reduce((a,p)=>a+(num(PA[p])||0),0);
   if(ps.length&&ps.every(p=>PA[p])&&!$("#f_ha").dataset.typed)$("#f_ha").value=Math.round(ha*10)/10;
-  const crops=[...new Set(ps.map(p=>padCrop(p,$("#f_date").value)).filter(Boolean))];if(crops.length&&!$("#f_crop").value)$("#f_crop").value=crops.join(" / ");
+  setCrop();
   $("#padNote").textContent=ps.length?`${ps.length} paddock${ps.length>1?"s":""}${ps.some(p=>!PA[p])?" · some have no area set, so check the hectares":""}`:"";renderPads();calc()}
 $("#padChips").onclick=e=>{const b=e.target.closest("[data-pad]");if(!b)return;const p=b.dataset.pad;selPads.has(p)?selPads.delete(p):selPads.add(p);padsChanged()};
 $("#f_farm").onchange=renderPads;
 $("#addPad").onclick=()=>{const v=$("#f_newpad").value.trim();if(!v)return;L.paddocks=[...(L.paddocks||[])];if(!L.paddocks.includes(v))L.paddocks.push(v);selPads.add(v);$("#f_newpad").value="";padsChanged()};
 $("#f_ha").oninput=()=>{$("#f_ha").dataset.typed="1";calc()};
+function setCrop(){const ps=[...selPads],crops=[...new Set(ps.map(p=>padCrop(p,$("#f_date").value)).filter(Boolean))],c=$("#f_crop");
+  if(crops.length){c.value=crops.join(" / ");c.readOnly=true;$("#cropNote").textContent=`From the Grain Tracker (${cropYear($("#f_date").value)} crop)`}
+  else{c.readOnly=false;$("#cropNote").textContent=ps.length?"No crop set for this paddock in the Grain Tracker – type it":""}autoWhp()}
+$("#f_date").addEventListener("change",()=>{setCrop();whpCalc()});
 
 /* ---------- tank mix ---------- */
 const unitOf=id=>(PROD.get(id)||{}).unit||"L";
-function prodRow(p={}){const opts=[...PROD.entries()].sort((a,b)=>(a[1].name||"").localeCompare(b[1].name||"")).map(([id,x])=>`<option value="${esc(id)}"${id===p.productId?" selected":""}>${esc(x.name)}</option>`).join("");
-  return `<div class="prod"><label>Chemical<select data-k="productId"><option value="">— choose —</option>${opts}<option value="__other"${p.productId==="__other"?" selected":""}>Other (type the full name)</option></select></label>
-   <input data-k="name" placeholder="Full product name as on the label" class="${p.productId==="__other"?"":"hide"}" value="${esc(p.productId==="__other"?p.name:"")}">
+const SPRAY_TYPES=["herbicide","fungicide","insecticide"];
+const sprayable=x=>!x.type||SPRAY_TYPES.includes(String(x.type).toLowerCase());
+/* the rate last used for a chemical, so it fills itself in */
+function lastUse(id){const j=[...JOBS].sort((a,b)=>(b.date||"").localeCompare(a.date||"")||(b.createdAt||0)-(a.createdAt||0)).find(j=>(j.products||[]).some(p=>p.productId===id&&p.rate));return j?(j.products||[]).find(p=>p.productId===id):null}
+function prodRow(p={}){const nm=p.name||(PROD.get(p.productId)||{}).name||"";
+  return `<div class="prod" data-pid="${esc(p.productId||"")}"><label>Chemical<div class="cb"><input data-k="search" autocomplete="off" autocapitalize="off" placeholder="Start typing the name…" value="${esc(nm)}"><div class="sugg hide"></div></div></label>
    <div class="grid"><label>Rate per ha<input data-k="rate" type="number" step="any" inputmode="decimal" value="${esc(p.rate??"")}"></label><label>Unit<select data-k="unit">${["L","mL","kg","g"].map(u=>`<option${(p.unit||unitOf(p.productId))===u?" selected":""}>${u}</option>`).join("")}</select></label>
-   <div style="align-self:end;text-align:right"><button type="button" class="small danger" data-del>✕ Remove</button></div></div>
+   <label>Batch no. (optional)<input data-k="batch" value="${esc(p.batch||"")}"></label></div>
+   <div class="row"><button type="button" class="small" data-scan>📷 New chemical? Scan the label</button><button type="button" class="small danger" data-del>✕ Remove</button></div>
    <div class="lab hide"></div></div>`}
-function labelInfo(row){const id=row.querySelector('[data-k="productId"]').value,box=row.querySelector(".lab"),lb=LABEL.get(id);
-  row.querySelector('[data-k="name"]').classList.toggle("hide",id!=="__other");
-  if(!lb){box.classList.add("hide");return}box.classList.remove("hide");
-  box.innerHTML=[lb.rates&&`<b>Rates:</b> ${esc(lb.rates)}`,lb.whp&&`<b>WHP:</b> ${esc(lb.whp)}`,lb.other&&`<b>Label notes:</b> ${esc(lb.other)}`,lb.labelUrl&&`<a href="${esc(lb.labelUrl)}" target="_blank" rel="noopener">Open the label ↗</a>`].filter(Boolean).join("<br>")}
-$("#addProd").onclick=()=>{$("#prods").insertAdjacentHTML("beforeend",prodRow());calc()};
-$("#prods").addEventListener("change",e=>{const row=e.target.closest(".prod");if(e.target.dataset.k==="productId"){row.querySelector('[data-k="unit"]').value=unitOf(e.target.value);labelInfo(row)}calc()});
-$("#prods").addEventListener("input",calc);
-$("#prods").addEventListener("click",e=>{if(e.target.closest("[data-del]")){e.target.closest(".prod").remove();calc()}});
-function readProds(){return $$("#prods .prod").map(r=>{const g=k=>r.querySelector(`[data-k="${k}"]`).value,id=g("productId");
-  return {productId:id||"",name:id==="__other"?g("name").trim():((PROD.get(id)||{}).name||""),rate:num(g("rate")),unit:g("unit")}}).filter(p=>p.productId||p.name)}
+function labelInfo(row){const id=row.dataset.pid,box=row.querySelector(".lab"),lb=LABEL.get(id),pr=PROD.get(id);
+  if(!lb&&!pr){box.classList.add("hide");return}box.classList.remove("hide");
+  box.innerHTML=[pr&&pr.type&&`<b>${esc(pr.type[0].toUpperCase()+pr.type.slice(1))}</b>${pr.active?" · "+esc(pr.active):""}`,lb&&lb.rates&&`<b>Rates:</b> ${esc(lb.rates)}`,lb&&lb.whp&&`<b>WHP:</b> ${esc(lb.whp)}`,lb&&lb.other&&`<b>Label notes:</b> ${esc(lb.other)}`,lb&&lb.labelUrl&&`<a href="${esc(lb.labelUrl)}" target="_blank" rel="noopener">Open the label ↗</a>`].filter(Boolean).join("<br>")}
+function suggest(row){const inp=row.querySelector('[data-k="search"]'),box=row.querySelector(".sugg"),q=inp.value.trim().toLowerCase();
+  const list=[...PROD.entries()].filter(([,x])=>sprayable(x)).filter(([,x])=>!q||(x.name||"").toLowerCase().includes(q)||(x.active||"").toLowerCase().includes(q))
+    .sort((a,b)=>{const an=(a[1].name||"").toLowerCase(),bn=(b[1].name||"").toLowerCase();return (bn.startsWith(q)-an.startsWith(q))||an.localeCompare(bn)}).slice(0,8);
+  box.innerHTML=list.map(([id,x])=>`<button type="button" data-pick="${esc(id)}">${esc(x.name)}<small>${esc([x.type,x.active].filter(Boolean).join(" · "))}</small></button>`).join("")
+    +(q?`<button type="button" data-pick="__other">Use “${esc(inp.value.trim())}” (not in the list)<small>Or tap 📷 to scan its label and add it</small></button>`:"");
+  box.classList.toggle("hide",!box.innerHTML)}
+function pick(row,id){const inp=row.querySelector('[data-k="search"]');row.dataset.pid=id;row.querySelector(".sugg").classList.add("hide");
+  if(id!=="__other"){const x=PROD.get(id)||{};inp.value=x.name||"";const lu=lastUse(id);row.querySelector('[data-k="unit"]').value=lu?lu.unit:unitOf(id);
+    const r=row.querySelector('[data-k="rate"]');if(lu&&lu.rate!=null){r.value=lu.rate;r.dataset.auto="1"}}
+  labelInfo(row);calc();autoWhp()}
+$("#addProd").onclick=()=>{$("#prods").insertAdjacentHTML("beforeend",prodRow());calc();$("#prods .prod:last-child [data-k=search]").focus()};
+$("#prods").addEventListener("input",e=>{const row=e.target.closest(".prod");if(!row)return;if(e.target.dataset.k==="search"){row.dataset.pid="";suggest(row)}if(e.target.dataset.k==="rate")delete e.target.dataset.auto;calc()});
+$("#prods").addEventListener("focusin",e=>{if(e.target.dataset.k==="search")suggest(e.target.closest(".prod"))});
+$("#prods").addEventListener("change",calc);
+$("#prods").addEventListener("click",e=>{const row=e.target.closest(".prod");if(!row)return;const pk=e.target.closest("[data-pick]");if(pk){pick(row,pk.dataset.pick);return}
+  if(e.target.closest("[data-del]")){row.remove();calc();autoWhp();return}
+  if(e.target.closest("[data-scan]")){scanRow=row;$("#scanCam").click()}});
+document.addEventListener("click",e=>{if(!e.target.closest(".cb"))$$(".sugg").forEach(b=>b.classList.add("hide"))});
+function readProds(){return $$("#prods .prod").map(r=>{const g=k=>r.querySelector(`[data-k="${k}"]`).value,nm=g("search").trim();
+  let id=r.dataset.pid||"";if((!id||id==="__other")&&nm){const hit=[...PROD.entries()].find(([,x])=>(x.name||"").toLowerCase()===nm.toLowerCase());if(hit)id=hit[0]}
+  return {productId:id||(nm?"__other":""),name:id&&id!=="__other"?((PROD.get(id)||{}).name||nm):nm,rate:num(g("rate")),unit:g("unit"),batch:g("batch").trim()}}).filter(p=>p.name)}
+
+/* ---------- withholding periods from the labels, for this crop ---------- */
+const CROP_KEYS=["Wheat","Barley","Oats","Canola","Faba Beans","Lupins","Pasture"];
+function parseWhp(txt,crop,kind){if(!txt)return null;const t=String(txt);
+  const re=kind==="harvest"?/harvest[^:]*:?/i:kind==="graze"?/graz|stock ?f(oo|ee)d/i:/\bESI\b|export slaughter/i;const m=t.search(re);if(m<0)return null;
+  let seg=t.slice(m);const nxt=seg.slice(5).search(/harvest[^:]*:|grazing|\bESI\b|export slaughter/i);if(nxt>0)seg=seg.slice(0,nxt+5);
+  if(/not required|nil\b|not applicable/i.test(seg)&&!/\d/.test(seg))return 0;
+  const dur=s2=>{const x=s2.match(/(\d+(?:\.\d+)?)\s*(day|week|wk|month|hour)/i);if(!x)return null;const n=+x[1],u=x[2].toLowerCase();return u.startsWith("w")?n*7:u.startsWith("m")?n*30:u.startsWith("h")?Math.ceil(n/24):n};
+  const cw=crop&&{Wheat:/wheat|winter cereal|cereal/i,Barley:/barley|winter cereal|cereal/i,Oats:/oats|winter cereal|cereal/i,Canola:/canola/i,"Faba Beans":/faba|pulse/i,Lupins:/lupin|pulse/i,Pasture:/pasture|lucerne|medic|clover/i}[crop];
+  if(cw){const parts=seg.split(/[;.]/);for(const pt of parts)if(cw.test(pt)){const d=dur(pt);if(d!=null)return d;if(/not required|nil/i.test(pt))return 0}}
+  return dur(seg)}
+function whpFor(id,crop,kind){const lb=LABEL.get(id);if(!lb)return null;const w=lb.whpData&&lb.whpData[kind];
+  if(w!=null&&typeof w==="object"){const v=crop&&w.crops&&w.crops[crop];if(v!=null)return v;if(w.default!=null)return w.default}
+  else if(typeof w==="number")return w;
+  return parseWhp(lb.whp,crop,kind)}
+function autoWhp(){const crop=($("#f_crop").value||"").split(" / ")[0],ps=readProds().filter(p=>p.productId&&p.productId!=="__other");if(!ps.length)return;const why=[];
+  [["harvest","#h_whp"],["graze","#g_whp"],["esi","#e_esi"]].forEach(([k,sel])=>{const el=$(sel);if(el.dataset.typed)return;let best=null,who="";
+    ps.forEach(p=>{const d=whpFor(p.productId,crop,k);if(d!=null&&(best==null||d>best)){best=d;who=p.name}});el.value=best??"";if(best)why.push(`${k==="graze"?"grazing":k==="esi"?"ESI":"harvest"} ${best} days (${who})`)});
+  $("#whpNote").textContent=why.length?`From the labels${crop?" for "+crop:""}: ${why.join(", ")}. Change them if needed.`:"No withholding period found on the labels for this mix. Check the labels and fill in if needed.";whpCalc()}
+["#h_whp","#g_whp","#e_esi"].forEach(sel=>$(sel).addEventListener("input",()=>$(sel).dataset.typed="1"));
+
 /* total product, per tank, and how many tanks */
 function calc(){const ha=num($("#f_ha").value),water=num($("#f_water").value),tank=num($("#f_tank").value),ps=readProds();
   if(!ha){$("#calc").innerHTML=`<span class="muted">Pick paddocks (or type the hectares) to see totals and the mix per tank.</span>`;return}
@@ -318,14 +365,11 @@ async function wxFetch(){const lat=num(SET.lat),lon=num(SET.lon);let la=lat,lo=l
   const u=`https://api.open-meteo.com/v1/forecast?latitude=${la}&longitude=${lo}&current=temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m&hourly=precipitation_probability,precipitation&forecast_days=2&timezone=auto&wind_speed_unit=kmh`;
   const r=await fetch(u);if(!r.ok)throw new Error("weather "+r.status);return r.json()}
 $("#wxNow").onclick=async()=>{const m=$("#wxMsg");m.textContent="Getting the weather…";
-  try{const w=await wxFetch(),c=w.current||{};
+  try{const w=await wxFetch(),c=w.current||{};wxAt=c.time?c.time.slice(11,16):nowT();
     $("#w_ws").value=c.wind_speed_10m??"";$("#w_wd").value=dirOf(c.wind_direction_10m);$("#w_wg").value=c.wind_gusts_10m??"";$("#w_t").value=c.temperature_2m??"";$("#w_rh").value=c.relative_humidity_2m??"";
-    const H=w.hourly||{},i0=(H.time||[]).findIndex(t=>t>=(c.time||"").slice(0,13));let r6=0,r24=0;
-    if(i0>=0)for(let i=i0;i<Math.min(i0+24,(H.time||[]).length);i++){const p=H.precipitation_probability?.[i]??0,mm=H.precipitation?.[i]??0,hit=p>=50||mm>=0.5;if(hit&&i<i0+6)r6=1;if(hit)r24=1}
-    $("#w_rain").value=r6?"Yes – within 6 hrs":r24?"Yes – within 24 hrs":"No";
-    if(!$("#f_start").value)$("#f_start").value=nowT();
-    m.textContent=`✓ Filled in for ${c.time?c.time.slice(11,16):"now"}. Check it.`;showDT()}
-  catch(e){console.warn(e);m.textContent="Couldn't get the weather (no signal?). Type it in from your wind meter."}};
+    m.textContent=`✓ Weather at ${wxAt}. Check it against your wind meter.`;showDT()}
+  catch(e){console.warn(e);m.textContent=e&&e.code===1?"Couldn't get the weather: the phone wouldn't share its location. Ask Damo to put the farm's location in ⚙️ Setup, or type the weather in.":"Couldn't get the weather (no signal?). Type it in from your wind meter."}};
+let wxAt="";
 
 /* ---------- withholding ---------- */
 function whpCalc(){const d=$("#f_date").value||today(),h=num($("#h_whp").value),g=num($("#g_whp").value),e=num($("#e_esi").value);
@@ -333,31 +377,42 @@ function whpCalc(){const d=$("#f_date").value||today(),h=num($("#h_whp").value),
 ["#h_whp","#g_whp","#e_esi","#f_date"].forEach(s=>$(s).addEventListener("input",whpCalc));
 
 /* ---------- read / fill the form ---------- */
-function readForm(){return {date:$("#f_date").value,start:$("#f_start").value,end:$("#f_end").value,paddocks:[...selPads],farm:$("#f_farm").value||null,
+function readForm(){const old=editId&&JOBS.find(x=>x.id===editId);return {date:$("#f_date").value,start:old?(old.start||""):(wxAt||nowT()),end:old?(old.end||""):"",paddocks:[...selPads],farm:$("#f_farm").value||null,
   areaHa:num($("#f_ha").value),situation:$("#f_sit").value,crop:$("#f_crop").value.trim(),stage:$("#f_stage").value.trim(),target:$("#f_target").value.trim(),
   products:readProds(),water:num($("#f_water").value),tank:num($("#f_tank").value),
   sprayer:$("#f_sprayer").value.trim(),nozzle:$("#f_nozzle").value.trim(),droplet:$("#f_drop").value,pressure:num($("#f_bar").value),speed:num($("#f_speed").value),boom:num($("#f_boom").value),
-  wx:{ws:num($("#w_ws").value),wd:$("#w_wd").value,wg:num($("#w_wg").value),t:num($("#w_t").value),rh:num($("#w_rh").value),rain:$("#w_rain").value,inv:$("#w_inv").checked,
-      ws2:num($("#w2_ws").value),wd2:$("#w2_wd").value,t2:num($("#w2_t").value),changes:$("#w_changes").value.trim()},
+  wx:{ws:num($("#w_ws").value),wd:$("#w_wd").value,wg:num($("#w_wg").value),t:num($("#w_t").value),rh:num($("#w_rh").value),inv:$("#w_inv").checked,changes:$("#w_changes").value.trim()},
   whp:{harvest:num($("#h_whp").value),graze:num($("#g_whp").value),esi:num($("#e_esi").value),reentry:num($("#r_entry").value)},
   neighbours:$("#f_neigh").checked,operator:$("#f_op").value.trim(),cert:$("#f_cert").value.trim(),notes:$("#f_notes").value.trim()}}
 function fillForm(j,copy){const v=(s,x)=>{$(s).value=x??""};
-  v("#f_date",copy?today():j.date);v("#f_start",copy?"":j.start);v("#f_end",copy?"":j.end);selPads=new Set(copy?[]:(j.paddocks||[]));
+  v("#f_date",copy?today():j.date);selPads=new Set(copy?[]:(j.paddocks||[]));
   v("#f_ha",copy?"":j.areaHa);delete $("#f_ha").dataset.typed;if(!copy&&j.areaHa!=null)$("#f_ha").dataset.typed="1";
   v("#f_sit",j.situation||"Crop");v("#f_crop",j.crop);v("#f_stage",copy?"":j.stage);v("#f_target",j.target);
   $("#prods").innerHTML=(j.products||[]).map(prodRow).join("")||prodRow();$$("#prods .prod").forEach(labelInfo);
+  ["#h_whp","#g_whp","#e_esi"].forEach(sel=>{if(copy)delete $(sel).dataset.typed;else $(sel).dataset.typed="1"});
   v("#f_water",j.water);v("#f_tank",j.tank);v("#f_sprayer",j.sprayer);v("#f_nozzle",j.nozzle);v("#f_drop",j.droplet);v("#f_bar",j.pressure);v("#f_speed",j.speed);v("#f_boom",j.boom);
-  const w=copy?{}:(j.wx||{});v("#w_ws",w.ws);v("#w_wd",w.wd);v("#w_wg",w.wg);v("#w_t",w.t);v("#w_rh",w.rh);v("#w_rain",w.rain);$("#w_inv").checked=!!w.inv;v("#w2_ws",w.ws2);v("#w2_wd",w.wd2);v("#w2_t",w.t2);v("#w_changes",w.changes);
+  const w=copy?{}:(j.wx||{});v("#w_ws",w.ws);v("#w_wd",w.wd);v("#w_wg",w.wg);v("#w_t",w.t);v("#w_rh",w.rh);$("#w_inv").checked=!!w.inv;v("#w_changes",w.changes);
   const h=j.whp||{};v("#h_whp",h.harvest);v("#g_whp",h.graze);v("#e_esi",h.esi);v("#r_entry",h.reentry);$("#f_neigh").checked=copy?false:!!j.neighbours;
-  v("#f_op",copy?(me.name||""):j.operator);v("#f_cert",j.cert);v("#f_notes",copy?"":j.notes);padsChanged();showDT();whpCalc()}
+  v("#f_op",copy?me.name:j.operator);v("#f_cert",j.cert);v("#f_notes",copy?"":j.notes);padsChanged();showDT();whpCalc()}
+/* the sprayer set-up carries over from the last record (only into empty boxes) */
+function setupDefaults(){const last=[...JOBS].sort((a,b)=>(b.createdAt||0)-(a.createdAt||0))[0];if(!last||editId)return;
+  [["#f_sprayer","sprayer"],["#f_nozzle","nozzle"],["#f_drop","droplet"],["#f_bar","pressure"],["#f_speed","speed"],["#f_boom","boom"],["#f_water","water"],["#f_tank","tank"]].forEach(([sel,k])=>{if(!$(sel).value&&last[k]!=null&&last[k]!=="")$(sel).value=last[k]});
+  if(!$("#f_cert").value&&last.operator===me.name&&last.cert)$("#f_cert").value=last.cert;calc()}
 function blank(){editId=null;$("#editNote").classList.add("hide");$("#cancelEdit").classList.add("hide");$("#save").textContent="💾 Save spray record";
-  fillForm({date:today(),operator:me.name||"",situation:"Crop",products:[]},false);$("#f_op").value=me.name||"";$("#f_date").value=today();clearNeed()}
+  fillForm({date:today(),operator:me.name,situation:"Crop",products:[]},false);setupDefaults();
+  ["#h_whp","#g_whp","#e_esi"].forEach(sel=>delete $(sel).dataset.typed);$("#whpNote").textContent="Filled in from the labels for the crop, using the longest of the chemicals in the mix. Change them if needed.";
+  $("#f_op").value=me.name;$("#f_date").value=today();$("#say").value="";$("#sayMsg").textContent="";wxAt="";clearNeed();
+  autoWx()}
+/* weather fills itself in once the farm's location has loaded (or after a few seconds) */
+let wantWx=false,gotSet=false;
+function autoWx(){if(navigator.onLine===false)return;wantWx=true;if(gotSet)runWx();else setTimeout(()=>{if(wantWx)runWx()},3000)}
+function runWx(){if(!wantWx)return;wantWx=false;if($("#w_ws").value)return;$("#wxNow").click()}
 
 /* ---------- checks: what the NSW rules ask for ---------- */
 ["input","change","click"].forEach(ev=>$("#t-new").addEventListener(ev,e=>{const n=e.target.closest(".need")||(e.target.classList&&e.target.classList.contains("need")?e.target:null);if(n&&ev!=="click"||n&&n.id==="padChips")n.classList.remove("need")}));
 function clearNeed(){$$(".need").forEach(x=>x.classList.remove("need"));$("#needMsg").textContent=""}
 function check(j){clearNeed();const miss=[];const need=(ok,el,what)=>{if(!ok){miss.push(what);(Array.isArray(el)?el:[el]).forEach(x=>x&&x.classList.add("need"))}};
-  need(j.date,$("#f_date"),"date");need(j.start,$("#f_start"),"start time");
+  need(j.date,$("#f_date"),"date");
   need(j.paddocks.length,$("#padChips"),"paddock");need(j.areaHa,$("#f_ha"),"area (ha)");
   need(j.products.length&&j.products.every(p=>p.name&&p.rate),$("#prods"),"chemical and rate");
   need(j.situation==="Seed treatment"||j.wx.ws!=null,$("#w_ws"),"wind speed");need(j.situation==="Seed treatment"||j.wx.wd,$("#w_wd"),"wind direction");
@@ -444,34 +499,115 @@ async function pdf(list){try{
       ["Situation / crop",[j.situation,j.crop,j.stage&&"stage "+j.stage].filter(Boolean).join(" · ")],["Target",j.target||""],
       ["Water rate / total mix",`${j.water?fmt(j.water,0)+" L/ha":"—"}${j.water&&j.areaHa?"  ·  "+fmt(j.water*j.areaHa,0)+" L total":""}`],
       ["Equipment",[j.sprayer,j.nozzle,j.droplet&&j.droplet+" droplets",j.pressure!=null&&j.pressure+" bar",j.speed!=null&&j.speed+" km/h",j.boom!=null&&"boom "+j.boom+" cm"].filter(Boolean).join(" · ")],
-      ["Weather at start",[w.ws!=null&&`wind ${w.ws} km/h from ${w.wd||"?"}`,w.wg!=null&&`gusts ${w.wg}`,w.t!=null&&`${w.t}°C`,w.rh!=null&&`${w.rh}% RH`,dt!=null&&`Delta T ${fmt(dt,1)}`,w.rain&&`rain expected: ${w.rain}`,w.inv&&"inversion suspected"].filter(Boolean).join(" · ")],
-      ["Weather at finish / changes",[w.ws2!=null&&`wind ${w.ws2} km/h from ${w.wd2||"?"}`,w.t2!=null&&`${w.t2}°C`,w.changes].filter(Boolean).join(" · ")||"No significant change recorded"],
+      ["Weather at start",[w.ws!=null&&`wind ${w.ws} km/h from ${w.wd||"?"}`,w.wg!=null&&`gusts ${w.wg}`,w.t!=null&&`${w.t}°C`,w.rh!=null&&`${w.rh}% RH`,dt!=null&&`Delta T ${fmt(dt,1)}`,w.inv&&"inversion suspected"].filter(Boolean).join(" · ")],
+      ["Weather changes while spraying",[w.ws2!=null&&`wind ${w.ws2} km/h from ${w.wd2||"?"}`,w.t2!=null&&`${w.t2}°C`,w.changes].filter(Boolean).join(" · ")||"No significant change recorded"],
       ["Withholding",[h.harvest&&`harvest ${h.harvest} days (from ${dfmt(addDays(j.date,h.harvest))})`,h.graze&&`grazing ${h.graze} days (from ${dfmt(addDays(j.date,h.graze))})`,h.esi&&`ESI ${h.esi} days`,h.reentry&&`re-entry ${h.reentry} hrs`].filter(Boolean).join(" · ")||"—"],
       ["Applicator",`${j.operator||""}${j.cert?" · cert "+j.cert:""}`],["Employer",SET.employer||""],["Neighbours / sensitive areas",j.neighbours?"Notified / checked":"—"],["Notes",j.notes||""],
       ["Record made",`${j.createdAt?new Date(j.createdAt).toLocaleString("en-AU"):""} by ${j.byName||""}${j.editedAt?` · edited ${new Date(j.editedAt).toLocaleString("en-AU")} by ${j.editedBy||""}`:""}`]];
     doc.autoTable({startY:25,body:rows,theme:"grid",styles:{fontSize:9,cellPadding:1.8},columnStyles:{0:{cellWidth:48,fontStyle:"bold",fillColor:[238,243,239]}}});
     doc.autoTable({startY:doc.lastAutoTable.finalY+4,head:[["Full product name","Rate /ha","Total used",...(c?["Cost"]:[])]],headStyles:{fillColor:G},styles:{fontSize:9},
-      body:(j.products||[]).map(p=>{const up=c?unitPrice(p.productId):null;return [p.name,`${fmt(p.rate,2)} ${p.unit}`,j.areaHa&&p.rate?qu(p.rate*j.areaHa,p.unit):"",...(c?[up!=null&&j.areaHa?m$(up*toBase(p.rate*j.areaHa,p.unit)):"—"]:[])]})});
+      body:(j.products||[]).map(p=>{const up=c?unitPrice(p.productId):null;return [p.name+(p.batch?` (batch ${p.batch})`:""),`${fmt(p.rate,2)} ${p.unit}`,j.areaHa&&p.rate?qu(p.rate*j.areaHa,p.unit):"",...(c?[up!=null&&j.areaHa?m$(up*toBase(p.rate*j.areaHa,p.unit)):"—"]:[])]})});
     if(c)doc.text(`Chemical cost ex GST: ${m$(c.t)}${j.areaHa?"  ·  "+m$(c.t/j.areaHa)+"/ha":""}`,14,doc.lastAutoTable.finalY+6)});
   const name=list.length===1?`Spray record ${list[0].date} ${(list[0].paddocks||[]).join(" ").slice(0,40)}.pdf`:`Spray records ${$("#l_from").value||"all"} to ${$("#l_to").value||today()}.pdf`;
   saveFile(name.replace(/[^\w .-]+/g,""),doc.output("blob"))}catch(e){console.error(e);toast("Couldn't make the PDF – check your signal",true)}}
 const m$=v=>"$"+Number(v).toLocaleString("en-AU",{minimumFractionDigits:2,maximumFractionDigits:2});
 $("#pdfRecs").onclick=()=>{const r=filtered();if(!r.length)return toast("No records to print",true);pdf(r)};
 $("#csvRecs").onclick=()=>{const r=filtered(),q=v=>`"${String(v??"").replace(/"/g,'""')}"`;
-  const head=["Date","Start","Finish","Paddocks","Area ha","Situation","Crop","Stage","Target","Products (rate/ha)","Water L/ha","Sprayer","Nozzle","Droplet","Wind km/h","Wind from","Gusts","Temp C","RH %","Delta T","Rain expected","Wind finish","Changes","Harvest WHP","Graze WHP","ESI","Operator","Entered by",...(isAdm?["Cost ex GST"]:[])];
-  const rows=r.map(j=>{const w=j.wx||{},h=j.whp||{},dt=deltaT(w.t,w.rh);return [j.date,j.start,j.end,(j.paddocks||[]).join("; "),j.areaHa,j.situation,j.crop,j.stage,j.target,(j.products||[]).map(p=>`${p.name} ${p.rate} ${p.unit}`).join("; "),j.water,j.sprayer,j.nozzle,j.droplet,w.ws,w.wd,w.wg,w.t,w.rh,dt!=null?dt.toFixed(1):"",w.rain,w.ws2,w.changes,h.harvest,h.graze,h.esi,j.operator,j.byName,...(isAdm?[jobCost(j).t.toFixed(2)]:[])]});
+  const head=["Date","Start","Finish","Paddocks","Area ha","Situation","Crop","Stage","Target","Products (rate/ha)","Water L/ha","Sprayer","Nozzle","Droplet","Wind km/h","Wind from","Gusts","Temp C","RH %","Delta T","Changes","Harvest WHP","Graze WHP","ESI","Operator","Entered by",...(isAdm?["Cost ex GST"]:[])];
+  const rows=r.map(j=>{const w=j.wx||{},h=j.whp||{},dt=deltaT(w.t,w.rh);return [j.date,j.start,j.end,(j.paddocks||[]).join("; "),j.areaHa,j.situation,j.crop,j.stage,j.target,(j.products||[]).map(p=>`${p.name} ${p.rate} ${p.unit}${p.batch?` batch ${p.batch}`:""}`).join("; "),j.water,j.sprayer,j.nozzle,j.droplet,w.ws,w.wd,w.wg,w.t,w.rh,dt!=null?dt.toFixed(1):"",w.changes,h.harvest,h.graze,h.esi,j.operator,j.byName,...(isAdm?[jobCost(j).t.toFixed(2)]:[])]});
   saveFile(`spray-records-${today()}.csv`,new Blob([[head,...rows].map(x=>x.map(q).join(",")).join("\n")],{type:"text/csv"}))};
+
+/* ---------- AI helpers (Gemini, same as the docket scanner) ---------- */
+let SCAN=null;const scanner=async()=>SCAN||(SCAN=await getScanner());
+const slug=s2=>String(s2||"").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,60)||("chem-"+Date.now());
+const WHP_SHAPE=`{"harvest":{"default":days or null,"crops":{"Wheat":days,"Barley":days,"Oats":days,"Canola":days,"Faba Beans":days,"Lupins":days,"Pasture":days}},"graze":{same shape},"esi":days or null}`;
+const WHP_RULES=`Days as numbers (weeks x7). "Not required when used as directed" = 0. Only include crops the label covers (winter cereals = Wheat, Barley, Oats; pulses = Faba Beans, Lupins). Unknown = null.`;
+
+/* scan a label photo: read everything, add it to the chemical list, and put it in this row */
+let scanRow=null;
+async function scanLabel(file){const m=$("#scanMsg");m.textContent="Reading the label…";const row=scanRow;
+  try{const sc=await scanner();if(!sc)throw Object.assign(new Error("Label scanning isn't switched on for this site yet."),{code:"off"});
+    const r=await sc.json(`This is a photo of an Australian agricultural chemical label (it may be part of a drum or pack). Read it and return JSON only:
+{"name":"full product name as on the label","active":"active constituent(s) with concentration","type":"herbicide|fungicide|insecticide|seed treatment|adjuvant|fertiliser|other","unit":"L or kg (how it's sold)","apvma":"APVMA approval / registration number","batch":"batch number","expiry":"date or null","pack":"pack size","group":"mode of action group e.g. Group 1","rates":"short summary of the main broadacre rates per ha (cereals, canola, pulses, fallow)","whp":"short summary of withholding periods (harvest, grazing, ESI)","whpData":${WHP_SHAPE},"reentry_hours":number or null,"droplet":"label droplet size or null","notes":"key restrictions: spray drift, buffer zones, rainfastness, plant-back"}
+${WHP_RULES} Use null for anything you can't read. Don't guess numbers.`,{images:file});
+    if(!r||!r.name)throw new Error("Couldn't read a product name. Try a clearer, closer photo of the front of the label.");
+    let id=[...PROD.entries()].find(([,x])=>(x.name||"").toLowerCase()===r.name.toLowerCase())?.[0],added=false;
+    if(!id){id=slug(r.name);if(PROD.has(id))id+="-"+Date.now().toString(36).slice(-4);
+      await CH.doc("products/"+id).set({name:r.name,active:r.active||"",unit:r.unit==="kg"?"kg":"L",type:(r.type||"").toLowerCase()||null,apvma:r.apvma||null,group:r.group||null,unconfirmed:true,addedBy:me.name,addedFrom:"label scan",createdAt:new Date().toISOString()});
+      await CH.doc("labels/"+id).set({rates:r.rates||"",whp:r.whp||"",whpData:r.whpData||null,other:[r.group,r.droplet&&("Droplet: "+r.droplet),r.notes,r.reentry_hours!=null&&`Re-entry ${r.reentry_hours} hrs`,r.pack&&("Pack "+r.pack)].filter(Boolean).join(" · ")});
+      PROD.set(id,{name:r.name,active:r.active,unit:r.unit==="kg"?"kg":"L",type:r.type});LABEL.set(id,{rates:r.rates,whp:r.whp,whpData:r.whpData});added=true}
+    const target=row&&row.isConnected?row:(()=>{$("#prods").insertAdjacentHTML("beforeend",prodRow());return $("#prods .prod:last-child")})();
+    pick(target,id);if(r.batch)target.querySelector('[data-k="batch"]').value=r.batch;
+    if(r.reentry_hours!=null&&!(num($("#r_entry").value)>=r.reentry_hours))$("#r_entry").value=r.reentry_hours;
+    m.textContent=added?`✓ ${r.name} added to your chemical list${r.batch?` (batch ${r.batch})`:""}. Check the rate, and the details in Chemical Costs.`:`✓ ${r.name} was already in your list${r.batch?` – batch ${r.batch} filled in`:""}.`}
+  catch(e){console.warn(e);m.textContent=(e&&e.message)||"Couldn't read the label."}}
+["#scanCam","#scanPick"].forEach(s2=>$(s2).addEventListener("change",e=>{const f=e.target.files[0];e.target.value="";if(f)scanLabel(f)}));
+
+/* one-off tidy for admins: sort the chemical list into herbicide / fungicide / insecticide / other,
+   and turn each label's withholding text into days per crop so they fill in by themselves */
+let tidying=false,tidied=false;
+async function tidyChems(){if(!isAdm||tidying||tidied||!PROD.size||!LABEL.size)return;
+  const noType=[...PROD.entries()].filter(([,x])=>!x.type),noWhp=[...LABEL.entries()].filter(([,x])=>x.whp&&!x.whpData);
+  if(!noType.length&&!noWhp.length){tidied=true;return}tidying=true;
+  try{const sc=await scanner();if(!sc)return;
+    if(noType.length){const r=await sc.json(`Classify each Australian farm chemical product by what it is. Return JSON only: {"<id>":"herbicide|fungicide|insecticide|seed treatment|adjuvant|fertiliser|other"}.
+Seed-applied products (e.g. on seed) are "seed treatment". Wetters, oils, ammonium sulphate, drift reducers, tank cleaners are "adjuvant" or "other".
+${JSON.stringify(Object.fromEntries(noType.map(([id,x])=>[id,`${x.name} – ${x.active||""}`])))}`);
+      for(const [id] of noType){const t=String(r&&r[id]||"").toLowerCase();if(t)await CH.doc("products/"+id).update({type:t}).catch(()=>{})}}
+    if(noWhp.length){const r=await sc.json(`For each product, turn the withholding period text into numbers. Return JSON only: {"<id>":${WHP_SHAPE}}. ${WHP_RULES}
+${JSON.stringify(Object.fromEntries(noWhp.map(([id,x])=>[id,x.whp])))}`);
+      for(const [id] of noWhp){if(r&&r[id])await CH.doc("labels/"+id).update({whpData:r[id]}).catch(()=>{})}}
+    tidied=true}
+  catch(e){console.warn("Chemical tidy-up skipped",e)}finally{tidying=false}}
+
+/* tell me about the spray: words in, form filled */
+let rec=null;
+$("#sayMic").onclick=()=>{const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR){$("#sayMsg").textContent="Tap in the box, then use the 🎤 on your keyboard to talk.";$("#say").focus();return}
+  if(rec){rec.stop();return}rec=new SR();rec.lang="en-AU";rec.continuous=true;rec.interimResults=false;const base=$("#say").value;let got="";
+  rec.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++)if(e.results[i].isFinal)got+=e.results[i][0].transcript+" ";$("#say").value=(base?base+" ":"")+got};
+  rec.onend=()=>{rec=null;$("#sayMic").textContent="🎙 Talk"};rec.onerror=()=>{$("#sayMsg").textContent="The mic didn't work – use the 🎤 on your keyboard instead."};
+  rec.start();$("#sayMic").textContent="⏹ Stop";$("#sayMsg").textContent="Listening…"};
+$("#sayGo").onclick=async()=>{const txt=$("#say").value.trim(),m=$("#sayMsg");if(!txt){m.textContent="Say or type what you sprayed first.";return}if(rec)rec.stop();
+  m.textContent="Filling in…";const b=$("#sayGo");b.disabled=true;
+  try{const sc=await scanner();if(!sc)throw new Error("The AI helper isn't switched on for this site yet.");
+    const prods=[...PROD.values()].filter(sprayable).map(x=>x.name);
+    const r=await sc.json(`A farmer is describing a crop spraying job in Australia. Today is ${today()} (${new Date().toLocaleDateString("en-AU",{weekday:"long"})}). Turn it into JSON only:
+{"date":"YYYY-MM-DD or null","paddocks":["names"],"situation":"Crop|Fallow|Pasture|Fence line / non-crop|Pre-sowing knockdown|Other or null","stage":"crop stage or null","target":"weeds/pests or null",
+"products":[{"name":"product name, matched to the farm's list where possible","rate":number,"unit":"L|mL|kg|g","batch":"or null"}],"water":L/ha or null,"tank":L or null,"area_ha":number or null,
+"sprayer":null,"nozzle":null,"droplet":"Fine|Medium|Coarse|Very coarse|Extremely coarse|Ultra coarse or null","pressure":bar or null,"speed":km/h or null,"boom":cm or null,
+"wind_kmh":null,"wind_from":"compass point like NW or null","gusts":null,"temp":null,"humidity":null,"inversion":true/false/null,"changes":"weather changes or null","operator":"or null","notes":"anything else or null"}
+"Mils" = mL. "litres" = L. Rates are per hectare unless they say otherwise. Only fill what they actually said.
+Farm paddocks: ${JSON.stringify(padList())}
+Farm chemicals: ${JSON.stringify(prods)}
+Sprayers: ${JSON.stringify([...new Set([...(SET.sprayers||[]),...JOBS.map(j=>j.sprayer)].filter(Boolean))])}
+What they said: """${txt}"""`);
+    applySaid(r||{});m.textContent="✓ Filled in. Check everything below, then save."}
+  catch(e){console.warn(e);m.textContent=(e&&e.message)||"Couldn't fill it in."}b.disabled=false};
+function applySaid(r){const set=(sel,v)=>{if(v!=null&&v!=="")$(sel).value=v};
+  if(r.date)$("#f_date").value=r.date;
+  const pads=padList(),fp=n=>pads.find(p=>p.toLowerCase()===String(n).toLowerCase())||pads.find(p=>p.toLowerCase().replace(/\s/g,"")===String(n).toLowerCase().replace(/\s/g,""));
+  if(r.paddocks&&r.paddocks.length){selPads=new Set();r.paddocks.forEach(n=>{const p=fp(n);if(p)selPads.add(p);else{L.paddocks=[...(L.paddocks||[]),n];selPads.add(n)}});if(r.area_ha){$("#f_ha").value=r.area_ha;$("#f_ha").dataset.typed="1"}padsChanged()}
+  if(r.situation&&[...$("#f_sit").options].some(o=>o.value===r.situation))$("#f_sit").value=r.situation;set("#f_stage",r.stage);set("#f_target",r.target);
+  if(r.products&&r.products.length){$("#prods").innerHTML="";r.products.forEach(p=>{$("#prods").insertAdjacentHTML("beforeend",prodRow());const row=$("#prods .prod:last-child"),q=String(p.name||"").toLowerCase();
+    const hit=[...PROD.entries()].find(([,x])=>(x.name||"").toLowerCase()===q)||[...PROD.entries()].find(([,x])=>(x.name||"").toLowerCase().includes(q)||q.includes((x.name||"").toLowerCase()));
+    if(hit)pick(row,hit[0]);else{row.querySelector('[data-k="search"]').value=p.name||"";row.dataset.pid="__other"}
+    if(p.rate!=null)row.querySelector('[data-k="rate"]').value=p.rate;if(p.unit)row.querySelector('[data-k="unit"]').value=p.unit;if(p.batch)row.querySelector('[data-k="batch"]').value=p.batch});autoWhp()}
+  set("#f_water",r.water);set("#f_tank",r.tank);set("#f_sprayer",r.sprayer);set("#f_nozzle",r.nozzle);if(r.droplet)$("#f_drop").value=r.droplet;set("#f_bar",r.pressure);set("#f_speed",r.speed);set("#f_boom",r.boom);
+  set("#w_ws",r.wind_kmh);if(r.wind_from)$("#w_wd").value=String(r.wind_from).toUpperCase();set("#w_wg",r.gusts);set("#w_t",r.temp);set("#w_rh",r.humidity);if(r.inversion!=null)$("#w_inv").checked=!!r.inversion;set("#w_changes",r.changes);
+  set("#f_op",r.operator);if(r.notes)$("#f_notes").value=[$("#f_notes").value,r.notes].filter(Boolean).join("\n");calc();showDT()}
 
 /* ---------- live data ---------- */
 const rerender=()=>{renderPads();fillLists();renderWhp();if(!$("#t-list").classList.contains("hide"))renderList();if(!$("#t-use").classList.contains("hide"))renderUse()};
-db.collection("jobs").onSnapshot(s=>{JOBS=s.docs.map(d=>({id:d.id,...d.data()}));rerender()},e=>console.warn(e));
-db.doc("settings/main").onSnapshot(s=>{SET=s.exists?(s.data()||{}):{};fillLists()},()=>{});
+let gotJobs=false;
+db.collection("jobs").onSnapshot(s=>{JOBS=s.docs.map(d=>({id:d.id,...d.data()}));if(!gotJobs){gotJobs=true;if(canWork&&!editId)setupDefaults()}rerender()},e=>console.warn(e));
+db.doc("settings/main").onSnapshot(s=>{SET=s.exists?(s.data()||{}):{};fillLists();if(!gotSet){gotSet=true;if(wantWx)runWx()}},()=>{gotSet=true;if(wantWx)runWx()});
 G.doc("lists/main").onSnapshot(s=>{L=s.exists?(s.data()||{}):{};rerender()},()=>{});
 G.doc("settings/padarea").onSnapshot(s=>{PA=s.exists&&s.data().map?s.data().map:{};rerender()},()=>{});
 G.doc("settings/padcrops").onSnapshot(s=>{PC=s.exists?(s.data()||{}):{}},()=>{});
 G.doc("settings/farms").onSnapshot(s=>{FM=s.exists&&Array.isArray(s.data().list)?s.data().list:[];renderPads()},()=>{});
-CH.collection("products").onSnapshot(s=>{PROD=new Map(s.docs.map(d=>[d.id,d.data()]));const ps=readProds();$("#prods").innerHTML=ps.length?ps.map(prodRow).join(""):prodRow();$$("#prods .prod").forEach(labelInfo);calc()},()=>{});
-CH.collection("labels").onSnapshot(s=>{LABEL=new Map(s.docs.map(d=>[d.id,d.data()]));$$("#prods .prod").forEach(labelInfo)},()=>{});
+CH.collection("products").onSnapshot(s=>{const first=!PROD.size;PROD=new Map(s.docs.map(d=>[d.id,d.data()]));if(first||!$("#prods .prod")){const ps=readProds();$("#prods").innerHTML=ps.length?ps.map(prodRow).join(""):prodRow()}$$("#prods .prod").forEach(labelInfo);calc();tidyChems()},()=>{});
+CH.collection("labels").onSnapshot(s=>{LABEL=new Map(s.docs.map(d=>[d.id,d.data()]));$$("#prods .prod").forEach(labelInfo);autoWhp();tidyChems()},()=>{});
 if(isAdm)CH.collection("purchases").onSnapshot(s=>{PURCH=s.docs.map(d=>d.data());if(!$("#t-list").classList.contains("hide"))renderList();if(!$("#t-use").classList.contains("hide"))renderUse()},()=>{});
 if(canWork)blank();else{$('[data-tab="new"]').classList.add("hide");go("list")}
 $("#l_from").value=today().slice(0,4)+"-01-01";

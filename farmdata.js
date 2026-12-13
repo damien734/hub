@@ -25,11 +25,11 @@ export async function loadFarm(getAll, getOne, admin) {
     admin ? one("grain_pricing", "gm") : Promise.resolve(null)]);
   const F = { D, O: O.map((o) => ({ ...o, _out: true })), C, L: lists || {}, S: { oilBase: 42, oilRate: 1.5, weekEnd: 0, ...(main || {}) },
     CAP: capacity?.map || {}, CM3: capacity?.m3 || {}, DENS: capacity?.dens || {}, PA: padarea?.map || {}, PC: padcrops || {}, NG: ngrs?.list || [],
-    jobs, machines, logs, prestart, GM: (wset && wset.years) || {}, P: {}, SP: {}, purch: [], admin };
+    jobs, machines, logs, prestart, EST: {}, GM: (wset && wset.years) || {}, P: {}, SP: {}, purch: [], admin };
   if (admin) {
     const [pricing, purch, wp, oils, chems] = await Promise.all([safe(getAll("grain_pricing")), safe(getAll("chem_purchases")), safe(getAll("workshop_prices")), safe(getAll("workshop_oils")), safe(getAll("chem_products"))]);
     F.chems = Object.fromEntries(chems.map((c) => [c.id, c.name]));
-    pricing.forEach((x) => { if (x.v != null) F.P[x.id] = x.v; if (x.spreads) F.SP[x.id] = x.spreads; });
+    pricing.forEach((x) => { if (x.v != null) F.P[x.id] = x.v; if (x.spreads) F.SP[x.id] = x.spreads; if (x.id === "est") F.EST = x.crops || {}; });
     F.purch = purch;
     const W = {}; wp.forEach(({ id, ...r }) => (W[id] = r));
     const put = (arr, k) => arr.map(({ id, ...r }) => ({ id, ...applySecret(r, W[k + id]) }));

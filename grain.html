@@ -224,7 +224,7 @@ body.staff .staffnote{display:inline!important}
 <section id="t-silo" class="hide"><h2 style="margin:4px 0 8px">Silos &amp; Grain Bags</h2><div id="siloBoard"></div></section>
 <section id="t-tot" class="hide">
  <div id="ngrTabs" class="seg hide"></div><div id="ngrNote" class="mut hide" style="margin:-4px 0 8px"></div>
- <div id="moneyTot" class="own"></div><div id="totals"></div><div id="levelTot"></div><div id="stockTot"></div><div id="padTot"></div>
+ <div id="moneyTot" class="own"></div><div id="estTot" class="own"></div><div id="totals"></div><div id="levelTot"></div><div id="stockTot"></div><div id="padTot"></div>
  <div class="own">
   <div class="card">
    <span class="big">📱 Phone notifications</span>
@@ -279,7 +279,7 @@ body.staff .staffnote{display:inline!important}
 </section>
 </main>
 <script type="module">
-import {requireMember,makeDb,downloads,getScanner} from "./core.js?v=202612122315";
+import {requireMember,makeDb,downloads,getScanner} from "./core.js?v=202612131106";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const fmt=(n,d=2)=>Number(n).toLocaleString("en-AU",{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -287,6 +287,7 @@ const money=n=>"$"+fmt(n,0);
 const today=()=>new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10);
 const num=id=>{const v=$(id).value;return v===""?null:Number(v)};
 const CROPS=["Wheat","Canola","Barley","Faba Beans"],DEF=["Receival site","Own silo","Grain bag"],GR={Wheat:["H1","H2","APW1","AH1","ASW1","Feed"],Barley:["Malt 1","Food 1","Feed 1","Feed 2"]};
+let EST={};
 let NG=[],totNgr="",PN={},FM=[],PC={},CAP={},CM3={},DENS={},NT={},PA={};
 const haOf=pd=>{const v=Number(PA[pd]);return v>0?v:null};
 let db=null,D=[],O=[],C=[],P={},S={oilBase:42,oilRate:1.5,weekEnd:0},L={pcrops:{},paddocks:[],stores:[...DEF],sites:{},grades:JSON.parse(JSON.stringify(GR))},editD=null,editC=null,admin=false,pv=false,myId=null,sample=null,dl=null,addKind=null,curStore="",curSite="",curGrade="",curPad="",prefilled=false;
@@ -894,7 +895,19 @@ $("#o_list").onclick=async e=>{const b=e.target.closest("button");if(!b)return;i
   if(!b.dataset.ox)return;
   if(b.dataset.armed!=="1"){b.dataset.armed="1";b.textContent="Tap again to delete";return}
   try{await db.doc("outloads/"+b.dataset.ox).delete()}catch(er){status("Could not delete.",true)}};
-function renderMoney(){const box=$("#moneyTot");if(!owner()){box.innerHTML="";return}
+/* stored grain value (admin): grain not sold yet, at an estimated $/t per crop */
+function renderEst(){const box=$("#estTot");if(!box)return;if(!owner()){box.innerHTML="";return}
+  const t={};stock().forEach(x=>{if(x.left>0.005)(t[x.crop]=t[x.crop]||{farm:0,wh:0}).farm+=x.left});
+  allDel().filter(d=>(d._out||!onFarm(d))&&saleOf(d)==="warehouse").forEach(d=>(t[d.crop]=t[d.crop]||{farm:0,wh:0}).wh+=cleanT(d));
+  const crops=Object.keys(t).filter(c=>t[c].farm+t[c].wh>0.005);if(!crops.length){box.innerHTML="";return}
+  let tot=0,miss=0;const rows=crops.map(c=>{const x=t[c],tt=x.farm+x.wh,p=EST[c]??null,v=p!=null?p*tt:null;if(v!=null)tot+=v;else miss++;
+    return `<tr><td><b>${esc(c)}</b><div class="mut">${x.farm>0.005?`${fmt(x.farm)} t on farm`:""}${x.farm>0.005&&x.wh>0.005?" · ":""}${x.wh>0.005?`${fmt(x.wh)} t warehoused`:""}</div></td><td class="tn">${fmt(tt)}</td>
+      <td><input type="number" step="1" inputmode="decimal" style="width:100px;min-height:40px" data-est="${esc(c)}" value="${p??""}" placeholder="$/t"></td><td class="tn">${v!=null?money(v):"—"}</td></tr>`}).join("");
+  box.innerHTML=`<div class="card"><span class="big">Stored grain value (estimate)</span><div class="mut">Grain not sold yet, on farm or warehoused. Put in what you think it's worth per tonne today and the app values it. Only you and Carissa see this.</div>
+    <div class="wrap"><table><tr><th>Crop</th><th>Tonnes</th><th>Est. $/t</th><th>Value</th></tr>${rows}<tr><th>Total</th><th></th><th></th><th class="tn">${money(tot)}${miss?" +":""}</th></tr></table></div></div>`}
+$("#estTot").addEventListener("change",async e=>{const i=e.target.closest("[data-est]");if(!i)return;const v=i.value===""?null:Number(i.value);if(v!=null&&(!isFinite(v)||v<0)){status("Enter a price per tonne.",true);return}
+  const n={...EST};if(v==null)delete n[i.dataset.est];else n[i.dataset.est]=v;try{await db.doc("pricing/est").set({crops:n});EST=n;renderEst();status(`Estimate saved for ${i.dataset.est}.`)}catch(er){status("Could not save the estimate.",true)}});
+function renderMoney(){renderEst();const box=$("#moneyTot");if(!owner()){box.innerHTML="";return}
   const rows=[...totRows().filter(d=>!onFarm(d)),...totOuts().map(o=>({...o,_out:true}))],by={};rows.forEach(d=>{const k=d.ngr||"",x=by[k]=by[k]||{t:0,v:0,ad:0,nv:0,unpaid:0,wh:0};if(saleOf(d)==="warehouse"){x.wh+=cleanT(d);return}x.t+=cleanT(d);const c0=val(d)==null&&C.find(y=>y.id===d.cid),v=val(d)??(c0?valC(d,c0):null);if(v==null)x.nv++;else{const ad=admDisc(d,c0||null);x.v+=v+ad;x.ad+=ad;if(!d.paid)x.unpaid+=v}});
   const ks=Object.keys(by).sort((a,b)=>(a==="")-(b==="")||ngrLbl(a).localeCompare(ngrLbl(b)));if(!ks.length){box.innerHTML="";return}
   const S2={t:0,v:0,ad:0,o:0,u:0,uo:0,wh:0},AD=ks.some(k=>by[k].ad>0.005),adc=v=>AD?`<td class="tn">${v>0.005?`<span class="minus">−${money(v)}</span>`:"—"}</td>`:"";
@@ -985,6 +998,6 @@ setCrop("Wheat");setSS(L.stores[0],"");mode();
   db.doc("settings/padngr").onSnapshot(s=>{PN=s.exists&&s.data().map?s.data().map:{};fillNgr()},()=>{});
   db.doc("settings/ngrs").onSnapshot(s=>{NG=s.exists&&Array.isArray(s.data().list)?s.data().list:[];fillNgr();renderAll()},()=>{});
   db.doc("lists/main").onSnapshot(s=>{if(s.exists){const x=JSON.parse(JSON.stringify(s.data()));L={varieties:x.varieties||{},pvar:x.pvar||{},regos:x.regos||[],pfarm:x.pfarm||{},pcrops:x.pcrops||{},paddocks:x.paddocks||[],stores:x.stores||[...DEF],sites:x.sites||{},grades:x.grades||JSON.parse(JSON.stringify(GR))};fillSelects();renderAll()}},()=>{});
-  if(admin)db.collection("pricing").onSnapshot(s=>{P={};SP={};s.docs.forEach(x=>{const v=x.data();if(v.v!=null)P[x.id]=v.v;if(v.spreads)SP[x.id]=v.spreads});if(owner()&&!editD&&!$("#f_price").value){const lp=lastPrice($("#f_crop").value);if(lp!=null)$("#f_price").value=lp}renderAll()},()=>{});
+  if(admin)db.collection("pricing").onSnapshot(s=>{P={};SP={};s.docs.forEach(x=>{const v=x.data();if(v.v!=null)P[x.id]=v.v;if(v.spreads)SP[x.id]=v.spreads;if(x.id==="est")EST=v.crops||{}});if(owner()&&!editD&&!$("#f_price").value){const lp=lastPrice($("#f_crop").value);if(lp!=null)$("#f_price").value=lp}renderAll()},()=>{});
 })();
 </script></body></html>

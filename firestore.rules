@@ -85,11 +85,15 @@ service cloud.firestore {
     // Product names + label facts: everyone can read (spray safety), admin edits.
     match /chem_products/{id} {
       allow read: if isMember();
-      allow write: if isAdmin();
+      // staff can add a NEW chemical (scanned from a label in the Spray Diary), never change or delete one
+      allow create: if canWork();
+      allow update, delete: if isAdmin();
     }
     match /chem_labels/{id} {
       allow read: if isMember();
-      allow write: if isAdmin();
+      // staff can add a NEW chemical (scanned from a label in the Spray Diary), never change or delete one
+      allow create: if canWork();
+      allow update, delete: if isAdmin();
     }
     // Purchases and costs: admin only.
     match /chem_purchases/{id} {

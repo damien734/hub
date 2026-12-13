@@ -221,7 +221,8 @@ dialog .in{padding:16px;display:grid;gap:10px;max-height:85vh;overflow:auto}
    <label>Property name and address<input id="s_prop" placeholder="e.g. Gunnadoo, 123 Road, Culcairn NSW 2660"></label>
    <label>Employer name, address and phone<input id="s_emp" placeholder="e.g. Gunnadoo Grain, address, 04xx xxx xxx"></label>
    <div class="grid"><label>Farm latitude<input type="number" id="s_lat" step="0.0001" inputmode="decimal"></label><label>Farm longitude<input type="number" id="s_lon" step="0.0001" inputmode="decimal"></label></div>
-   <div class="row"><button type="button" id="s_gps" class="small">📍 Use where I am now</button></div>
+   <div class="row"><button type="button" id="s_geo" class="small">🔎 Find from the address</button><button type="button" id="s_gps" class="small">📍 Use where I am now</button><a id="s_map" class="small" target="_blank" rel="noopener" style="align-self:center"></a></div>
+   <div class="muted" id="s_locMsg" style="font-size:.85rem">The weather uses this spot. Or in Google Maps, press and hold on the house, copy the numbers it shows (like -35.67, 147.04) and paste them into Latitude.</div>
    <label>Sprayers (one per line)<textarea id="s_sprayers"></textarea></label>
    <label>Nozzles you use (one per line)<textarea id="s_nozzles"></textarea></label>
    <button class="primary" id="s_save">Save setup</button>
@@ -233,7 +234,7 @@ dialog .in{padding:16px;display:grid;gap:10px;max-height:85vh;overflow:auto}
 <datalist id="sprayerList"></datalist><datalist id="nozzleList"></datalist><datalist id="opList"></datalist>
 
 <script type="module">
-import {requireMember,makeDb,getScanner} from "./core.js?v=202612131118";
+import {requireMember,makeDb,getScanner} from "./core.js?v=202612131132";
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const num=v=>{if(v==null||v==="")return null;const n=Number(String(v).replace(/,/g,""));return isFinite(n)?n:null};
@@ -365,15 +366,28 @@ function showDT(){const dt=deltaT(num($("#w_t").value),num($("#w_rh").value)),ws
   if(ws!=null)h+=`<div>Wind <span class="dt ${ws<3?"no":ws<=15?"ok":ws<=20?"mid":"no"}">${fmt(ws,0)} km/h</span> ${ws<3?"Too still – inversion risk":ws<=15?"OK for most labels":ws<=20?"Check the label – many limit to 15–20 km/h":"Too windy"}</div>`;
   $("#dtBox").innerHTML=h}
 ["#w_t","#w_rh","#w_ws"].forEach(s=>$(s).addEventListener("input",showDT));
-async function wxFetch(){const lat=num(SET.lat),lon=num(SET.lon);let la=lat,lo=lon;
-  if(la==null||lo==null){const pos=await new Promise((ok,bad)=>navigator.geolocation?navigator.geolocation.getCurrentPosition(ok,bad,{timeout:10000}):bad(new Error("no GPS")));la=pos.coords.latitude;lo=pos.coords.longitude}
+/* where to get the weather for: farm location from Setup, else the town in the property address, else the phone's GPS */
+const geoErr=e=>e&&e.code===1?"denied":e&&(e.code===2||e.code===3)?"nofix":"nogps";
+function phonePos(){return new Promise((ok,bad)=>{if(!navigator.geolocation)return bad({code:0});navigator.geolocation.getCurrentPosition(ok,bad,{timeout:15000,maximumAge:600000,enableHighAccuracy:false})})}
+async function findTown(addr){const parts=String(addr||"").split(/[,\n]/).map(x=>x.replace(/\b(NSW|VIC|QLD|SA|WA|TAS|NT|ACT)\b|\b\d{4}\b/gi,"").trim()).filter(x=>x&&!/^\d/.test(x)&&!/\b(road|rd|lane|ln|street|st|highway|hwy|track|trk)\b/i.test(x));
+  for(const name of [...parts].reverse()){try{const r=await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(name)}&count=10&language=en&format=json`);const j=await r.json();const h=(j.results||[]).find(x=>x.country_code==="AU"||x.country==="Australia");
+    if(h)return {lat:+h.latitude.toFixed(4),lon:+h.longitude.toFixed(4),name:`${h.name}${h.admin1?", "+h.admin1:""}`}}catch(e){}}return null}
+let wxWhere="";
+async function wxFetch(){let la=num(SET.lat),lo=num(SET.lon);wxWhere="the farm";
+  if(la==null||lo==null){const t=await findTown(SET.property);
+    if(t){la=t.lat;lo=t.lon;wxWhere=t.name;if(isAdm)db.doc("settings/main").set({...SET,lat:t.lat,lon:t.lon}).catch(()=>{})}
+    else{const pos=await phonePos().catch(e=>{throw Object.assign(new Error("location"),{why:geoErr(e)})});la=pos.coords.latitude;lo=pos.coords.longitude;wxWhere="where you are"}}
   const u=`https://api.open-meteo.com/v1/forecast?latitude=${la}&longitude=${lo}&current=temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m&hourly=precipitation_probability,precipitation&forecast_days=2&timezone=auto&wind_speed_unit=kmh`;
-  const r=await fetch(u);if(!r.ok)throw new Error("weather "+r.status);return r.json()}
+  let r;try{r=await fetch(u)}catch(e){throw Object.assign(new Error("net"),{why:"net"})}if(!r.ok)throw Object.assign(new Error("weather "+r.status),{why:"svc"});return r.json()}
+const IOS_LOC="On iPhone: Settings → Privacy & Security → Location Services → turn it on, then Safari Websites → While Using the App. Then reopen this page and tap Allow.";
 $("#wxNow").onclick=async()=>{const m=$("#wxMsg");m.textContent="Getting the weather…";
   try{const w=await wxFetch(),c=w.current||{};wxAt=c.time?c.time.slice(11,16):nowT();
     $("#w_ws").value=c.wind_speed_10m??"";$("#w_wd").value=dirOf(c.wind_direction_10m);$("#w_wg").value=c.wind_gusts_10m??"";$("#w_t").value=c.temperature_2m??"";$("#w_rh").value=c.relative_humidity_2m??"";
-    m.textContent=`✓ Weather at ${wxAt}. Check it against your wind meter.`;showDT()}
-  catch(e){console.warn(e);m.textContent=e&&e.code===1?"Couldn't get the weather: the phone wouldn't share its location. Ask Damo to put the farm's location in ⚙️ Setup, or type the weather in.":"Couldn't get the weather (no signal?). Type it in from your wind meter."}};
+    m.textContent=`✓ Weather at ${wxAt} for ${wxWhere}. Check it against your wind meter.`;showDT()}
+  catch(e){console.warn(e);const w=e&&e.why;
+    m.textContent=w==="denied"?"Couldn't get the weather: the farm's location isn't set and the phone is blocking location. "+(isAdm?"Fix it once in ⚙️ Setup (Find from the address). ":"Ask Damo to set the farm location in ⚙️ Setup. ")+IOS_LOC
+      :w==="nofix"||w==="nogps"?"Couldn't get the weather: no farm location in ⚙️ Setup and the phone couldn't find where it is. "+(isAdm?"Set it once in ⚙️ Setup.":"Ask Damo to set the farm location in ⚙️ Setup.")
+      :w==="svc"?"The weather service didn't answer. Try 🌤 Refresh in a minute, or type it in.":"Couldn't reach the weather service (no signal?). Type it in from your wind meter."}};
 let wxAt="";
 
 /* ---------- withholding ---------- */
@@ -481,9 +495,19 @@ function renderUse(){const ys=[...new Set(JOBS.map(j=>(j.date||"").slice(0,4)).f
 ["#u_year","#u_by"].forEach(s=>$(s).addEventListener("change",renderUse));
 
 /* ---------- setup ---------- */
-function fillSet(){$("#s_prop").value=SET.property||"";$("#s_emp").value=SET.employer||"";$("#s_lat").value=SET.lat??"";$("#s_lon").value=SET.lon??"";$("#s_sprayers").value=(SET.sprayers||[]).join("\n");$("#s_nozzles").value=(SET.nozzles||[]).join("\n")}
-$("#s_gps").onclick=()=>navigator.geolocation&&navigator.geolocation.getCurrentPosition(p=>{$("#s_lat").value=p.coords.latitude.toFixed(4);$("#s_lon").value=p.coords.longitude.toFixed(4)},()=>toast("Couldn't get your location",true));
+function fillSet(){setTimeout(mapLink,0);$("#s_prop").value=SET.property||"";$("#s_emp").value=SET.employer||"";$("#s_lat").value=SET.lat??"";$("#s_lon").value=SET.lon??"";$("#s_sprayers").value=(SET.sprayers||[]).join("\n");$("#s_nozzles").value=(SET.nozzles||[]).join("\n")}
+const mapLink=()=>{const la=num($("#s_lat").value),lo=num($("#s_lon").value),a=$("#s_map");if(la!=null&&lo!=null){a.href=`https://www.google.com/maps?q=${la},${lo}`;a.textContent="Check on a map ↗"}else{a.removeAttribute("href");a.textContent=""}};
+/* pasting "-35.67, 147.04" into Latitude fills both */
+$("#s_lat").addEventListener("paste",e=>{const t=(e.clipboardData||window.clipboardData).getData("text"),m=t.match(/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/);if(m){e.preventDefault();$("#s_lat").value=(+m[1]).toFixed(4);$("#s_lon").value=(+m[2]).toFixed(4);mapLink()}});
+["#s_lat","#s_lon"].forEach(x=>$(x).addEventListener("input",mapLink));
+$("#s_geo").onclick=async()=>{const m=$("#s_locMsg");m.textContent="Looking up the address…";const t=await findTown($("#s_prop").value);
+  if(t){$("#s_lat").value=t.lat;$("#s_lon").value=t.lon;mapLink();m.textContent=`✓ Found ${t.name}. That's the town, which is close enough for the weather. Tap Save setup.`}
+  else m.textContent="Couldn't find a town in the address. Make sure the address has the town name (e.g. Culcairn), or paste the numbers from Google Maps."};
+$("#s_gps").onclick=async()=>{const m=$("#s_locMsg");m.textContent="Finding where you are…";
+  try{const p=await phonePos();$("#s_lat").value=p.coords.latitude.toFixed(4);$("#s_lon").value=p.coords.longitude.toFixed(4);mapLink();m.textContent="✓ Got it. Tap Save setup."}
+  catch(e){m.textContent=geoErr(e)==="denied"?"The phone is blocking location for this site. "+IOS_LOC+" Or use 🔎 Find from the address.":"The phone couldn't find where it is. Try again outside, or use 🔎 Find from the address."}};
 $("#s_save").onclick=async()=>{const lines=s=>$(s).value.split("\n").map(x=>x.trim()).filter(Boolean);
+  if((num($("#s_lat").value)==null||num($("#s_lon").value)==null)&&$("#s_prop").value.trim()){const t=await findTown($("#s_prop").value);if(t){$("#s_lat").value=t.lat;$("#s_lon").value=t.lon;mapLink();$("#s_locMsg").textContent=`✓ Farm location set from the address (${t.name}).`}}
   try{await db.doc("settings/main").set({property:$("#s_prop").value.trim(),employer:$("#s_emp").value.trim(),lat:num($("#s_lat").value),lon:num($("#s_lon").value),sprayers:lines("#s_sprayers"),nozzles:lines("#s_nozzles")});toast("✓ Setup saved")}
   catch(e){toast("Couldn't save setup",true)}};
 function fillLists(){$("#sprayerList").innerHTML=[...new Set([...(SET.sprayers||[]),...JOBS.map(j=>j.sprayer)].filter(Boolean))].map(x=>`<option>${esc(x)}</option>`).join("");

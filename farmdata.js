@@ -106,6 +106,8 @@ export function spray(F) {
     const sOf = (p) => p.season || (p.date || "").slice(0, 4), s = ps.map(sOf).sort().pop(), u = ps.filter((p) => sOf(p) === s);
     return u.reduce((a, p) => a + +p.totalExGst, 0) / u.reduce((a, p) => a + +p.qty, 0); };
   const toBase = (q, u) => (u === "mL" || u === "g" ? q / 1000 : q);
-  const jobCost = (j) => (j.products || []).reduce((a, p) => { const up = unitPrice(p.productId); return up == null || p.rate == null || !j.areaHa ? a : a + up * toBase(p.rate * j.areaHa, p.unit); }, 0);
+  // rates are per ha, or per 100 L of water (wetters, adjuvants, tank cleaners)
+  const haQ = (p, water) => /\/100L$/.test(p.unit || "") ? { r: p.rate != null && water ? p.rate * water / 100 : null, u: p.unit.split("/")[0] } : { r: p.rate, u: p.unit };
+  const jobCost = (j) => (j.products || []).reduce((a, p) => { const up = unitPrice(p.productId), h = haQ(p, j.water); return up == null || h.r == null || !j.areaHa ? a : a + up * toBase(h.r * j.areaHa, h.u); }, 0);
   return { active, jobCost };
 }

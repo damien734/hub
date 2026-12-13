@@ -233,7 +233,7 @@ dialog .in{padding:16px;display:grid;gap:10px;max-height:85vh;overflow:auto}
 <datalist id="sprayerList"></datalist><datalist id="nozzleList"></datalist><datalist id="opList"></datalist>
 
 <script type="module">
-import {requireMember,makeDb,getScanner} from "./core.js?v=202612131106";
+import {requireMember,makeDb,getScanner} from "./core.js?v=202612131118";
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const num=v=>{if(v==null||v==="")return null;const n=Number(String(v).replace(/,/g,""));return isFinite(n)?n:null};
@@ -291,13 +291,18 @@ $("#f_date").addEventListener("change",()=>{setCrop();whpCalc()});
 
 /* ---------- tank mix ---------- */
 const unitOf=id=>(PROD.get(id)||{}).unit||"L";
-const SPRAY_TYPES=["herbicide","fungicide","insecticide"];
+const SPRAY_TYPES=["herbicide","fungicide","insecticide","adjuvant","tank cleaner"];
+/* rates are per hectare, or per 100 L of water for wetters, adjuvants and tank cleaners */
+const UNITS=[["L","L/ha"],["mL","mL/ha"],["kg","kg/ha"],["g","g/ha"],["mL/100L","mL per 100 L water"],["L/100L","L per 100 L water"]];
+const per100=u=>/\/100L$/.test(u||"");
+const haRate=(p,water)=>per100(p.unit)?{r:p.rate!=null&&water?p.rate*water/100:null,u:p.unit.split("/")[0]}:{r:p.rate,u:p.unit};
+const rateLbl=p=>`${fmt(p.rate,2)} ${per100(p.unit)?esc(p.unit.replace("/100L"," per 100 L")):esc(p.unit)+"/ha"}`;
 const sprayable=x=>!x.type||SPRAY_TYPES.includes(String(x.type).toLowerCase());
 /* the rate last used for a chemical, so it fills itself in */
 function lastUse(id){const j=[...JOBS].sort((a,b)=>(b.date||"").localeCompare(a.date||"")||(b.createdAt||0)-(a.createdAt||0)).find(j=>(j.products||[]).some(p=>p.productId===id&&p.rate));return j?(j.products||[]).find(p=>p.productId===id):null}
 function prodRow(p={}){const nm=p.name||(PROD.get(p.productId)||{}).name||"";
-  return `<div class="prod" data-pid="${esc(p.productId||"")}"><label>Chemical<div class="cb"><input data-k="search" autocomplete="off" autocapitalize="off" placeholder="Start typing the name…" value="${esc(nm)}"><div class="sugg hide"></div></div></label>
-   <div class="grid"><label>Rate per ha<input data-k="rate" type="number" step="any" inputmode="decimal" value="${esc(p.rate??"")}"></label><label>Unit<select data-k="unit">${["L","mL","kg","g"].map(u=>`<option${(p.unit||unitOf(p.productId))===u?" selected":""}>${u}</option>`).join("")}</select></label>
+  return `<div class="prod" data-pid="${esc(p.productId||"")}"><label>Chemical<div class="cb"><input data-k="search" autocomplete="off" autocapitalize="off" placeholder="Start typing: chemical, wetter or tank cleaner…" value="${esc(nm)}"><div class="sugg hide"></div></div></label>
+   <div class="grid"><label>Rate<input data-k="rate" type="number" step="any" inputmode="decimal" value="${esc(p.rate??"")}"></label><label>Unit<select data-k="unit">${UNITS.map(([u,l])=>`<option value="${u}"${(p.unit||unitOf(p.productId))===u?" selected":""}>${l}</option>`).join("")}</select></label>
    <label>Batch no. (optional)<input data-k="batch" value="${esc(p.batch||"")}"></label></div>
    <div class="row"><button type="button" class="small" data-scan>📷 New chemical? Scan the label</button><button type="button" class="small danger" data-del>✕ Remove</button></div>
    <div class="lab hide"></div></div>`}
@@ -311,7 +316,7 @@ function suggest(row){const inp=row.querySelector('[data-k="search"]'),box=row.q
     +(q?`<button type="button" data-pick="__other">Use “${esc(inp.value.trim())}” (not in the list)<small>Or tap 📷 to scan its label and add it</small></button>`:"");
   box.classList.toggle("hide",!box.innerHTML)}
 function pick(row,id){const inp=row.querySelector('[data-k="search"]');row.dataset.pid=id;row.querySelector(".sugg").classList.add("hide");
-  if(id!=="__other"){const x=PROD.get(id)||{};inp.value=x.name||"";const lu=lastUse(id);row.querySelector('[data-k="unit"]').value=lu?lu.unit:unitOf(id);
+  if(id!=="__other"){const x=PROD.get(id)||{};inp.value=x.name||"";const lu=lastUse(id),ty=String(x.type||"").toLowerCase();row.querySelector('[data-k="unit"]').value=lu?lu.unit:(ty==="adjuvant"||ty==="tank cleaner")&&!/^(kg|g)$/.test(unitOf(id))?(unitOf(id)==="L"?"mL/100L":unitOf(id)+"/100L"):unitOf(id);
     const r=row.querySelector('[data-k="rate"]');if(lu&&lu.rate!=null){r.value=lu.rate;r.dataset.auto="1"}}
   labelInfo(row);calc();autoWhp()}
 $("#addProd").onclick=()=>{$("#prods").insertAdjacentHTML("beforeend",prodRow());calc();$("#prods .prod:last-child [data-k=search]").focus()};
@@ -351,7 +356,7 @@ function calc(){const ha=num($("#f_ha").value),water=num($("#f_water").value),ta
   if(!ha){$("#calc").innerHTML=`<span class="muted">Pick paddocks (or type the hectares) to see totals and the mix per tank.</span>`;return}
   const totW=water?water*ha:null,tanks=totW&&tank?totW/tank:null,haTank=water&&tank?tank/water:null;
   $("#calc").innerHTML=`<div>Area <b>${fmt(ha,1)} ha</b>${totW?` · Total mix <b>${fmt(totW,0)} L</b>`:""}${tanks?` · <b>${fmt(tanks,1)}</b> tank loads (${fmt(haTank,1)} ha per tank)`:""}</div>`+
-   ps.filter(p=>p.rate).map(p=>`<div>${esc(p.name||"?")}: total <b>${qu(p.rate*ha,p.unit)}</b>${haTank?` · per full tank <b>${qu(p.rate*haTank,p.unit,2)}</b>`:""}</div>`).join("")}
+   ps.filter(p=>p.rate).map(p=>{const h=haRate(p,water);return h.r==null?`<div>${esc(p.name||"?")}: put in the water rate to work out the total</div>`:`<div>${esc(p.name||"?")}: total <b>${qu(h.r*ha,h.u)}</b>${haTank?` · per full tank <b>${qu(h.r*haTank,h.u,2)}</b>`:""}</div>`}).join("")}
 ["#f_water","#f_tank"].forEach(s=>$(s).addEventListener("input",calc));
 
 /* ---------- weather ---------- */
@@ -434,7 +439,7 @@ function unitPrice(id){const ps=PURCH.filter(p=>p.productId===id&&+p.qty>0&&+p.t
   const season=ps.map(p=>p.season||(p.date||"").slice(0,4)).sort().pop(),use=ps.filter(p=>(p.season||(p.date||"").slice(0,4))===season);
   return use.reduce((a,p)=>a+ +p.totalExGst,0)/use.reduce((a,p)=>a+ +p.qty,0)}
 const toBase=(q,u)=>u==="mL"||u==="g"?q/1000:q;   // purchases are in L or kg
-function jobCost(j){let t=0,miss=0;(j.products||[]).forEach(p=>{const up=unitPrice(p.productId);if(up==null||p.rate==null||!j.areaHa){miss++;return}t+=up*toBase(p.rate*j.areaHa,p.unit)});return {t,miss}}
+function jobCost(j){let t=0,miss=0;(j.products||[]).forEach(p=>{const up=unitPrice(p.productId);if(up==null||p.rate==null||!j.areaHa){miss++;return}const h=haRate(p,j.water);if(h.r==null){miss++;return}t+=up*toBase(h.r*j.areaHa,h.u)});return {t,miss}}
 
 /* ---------- records list ---------- */
 function filtered(){const pd=$("#l_pad").value,f=$("#l_from").value,t=$("#l_to").value;
@@ -443,7 +448,7 @@ const late=j=>j.createdAt&&j.date&&(j.createdAt-new Date(j.date+"T"+(j.end||j.st
 function recHtml(j){const dt=deltaT(j.wx?.t,j.wx?.rh),c=isAdm?jobCost(j):null,mine=j.by===me.uid,canEd=isAdm||(canWork&&mine);
   return `<div class="rec"><div class="top"><h3>${esc((j.paddocks||[]).join(", ")||"?")}</h3><span class="muted">${dfmt(j.date)} ${esc(j.start||"")}${j.end?"–"+esc(j.end):""}</span></div>
    <div>${esc(j.situation||"")}${j.crop?" · "+esc(j.crop):""}${j.stage?" ("+esc(j.stage)+")":""}${j.areaHa?` · <b>${fmt(j.areaHa,1)} ha</b>`:""}${j.target?" · for "+esc(j.target):""}</div>
-   <div>${(j.products||[]).map(p=>`<b>${esc(p.name)}</b> ${fmt(p.rate,2)} ${esc(p.unit)}/ha${j.areaHa&&p.rate?` (${qu(p.rate*j.areaHa,p.unit)})`:""}`).join(" + ")}${j.water?` · ${fmt(j.water,0)} L/ha water`:""}</div>
+   <div>${(j.products||[]).map(p=>{const h=haRate(p,j.water);return `<b>${esc(p.name)}</b> ${rateLbl(p)}${j.areaHa&&h.r!=null?` (${qu(h.r*j.areaHa,h.u)})`:""}`}).join(" + ")}${j.water?` · ${fmt(j.water,0)} L/ha water`:""}</div>
    <div class="muted">${j.wx?.ws!=null?`Wind ${fmt(j.wx.ws,0)} km/h ${esc(j.wx.wd||"")}`:""}${j.wx?.t!=null?` · ${fmt(j.wx.t,1)}°C`:""}${j.wx?.rh!=null?` · ${fmt(j.wx.rh,0)}% RH`:""}${dt!=null?` · Delta T <span class="dt ${dtClass(dt)}">${fmt(dt,1)}</span>`:""}${j.droplet?` · ${esc(j.droplet)}`:""}${j.nozzle?` · ${esc(j.nozzle)}`:""}</div>
    ${j.whp&&(j.whp.harvest||j.whp.graze)?`<div>${j.whp.harvest?`🌾 Harvest from ${dfmt(addDays(j.date,j.whp.harvest))}`:""}${j.whp.graze?` · 🐑 Graze from ${dfmt(addDays(j.date,j.whp.graze))}`:""}</div>`:""}
    <div class="muted">Sprayed by ${esc(j.operator||"?")}${j.sprayer?" · "+esc(j.sprayer):""} · entered by ${esc(j.byName||"?")}${late(j)?` <span class="dt mid">entered after 48 hrs</span>`:""}</div>
@@ -468,10 +473,10 @@ function renderUse(){const ys=[...new Set(JOBS.map(j=>(j.date||"").slice(0,4)).f
   const js=JOBS.filter(j=>(j.date||"").startsWith(cur)),by=$("#u_by").value;
   if(!js.length){$("#useOut").innerHTML=`<div class="card muted">No spray records for ${esc(cur)}.</div>`;return}
   if(by==="pad"){const m={};js.forEach(j=>{const ps=j.paddocks||[],tot=ps.reduce((a,p)=>a+(num(PA[p])||0),0);ps.forEach(p=>{const share=tot&&PA[p]?(num(PA[p])/tot):1/ps.length,x=m[p]=m[p]||{n:0,ha:0,cost:0,miss:0,prods:{}};x.n++;x.ha+=(j.areaHa||0)*share;
-      (j.products||[]).forEach(pr=>{const q=(pr.rate||0)*(j.areaHa||0)*share,k=pr.name+"|"+pr.unit;x.prods[k]=(x.prods[k]||0)+q});if(isAdm){const c=jobCost(j);x.cost+=c.t*share;x.miss+=c.miss}})});
+      (j.products||[]).forEach(pr=>{const h=haRate(pr,j.water),q=(h.r||0)*(j.areaHa||0)*share,k=pr.name+"|"+h.u;x.prods[k]=(x.prods[k]||0)+q});if(isAdm){const c=jobCost(j);x.cost+=c.t*share;x.miss+=c.miss}})});
     $("#useOut").innerHTML=`<div class="card tscroll"><table><tr><th>Paddock</th><th class="r">Sprays</th><th>Chemicals used</th>${isAdm?`<th class="r">Cost</th><th class="r">$/ha</th>`:""}</tr>${Object.entries(m).sort((a,b)=>a[0].localeCompare(b[0],undefined,{numeric:true})).map(([p,x])=>`<tr><td><b>${esc(p)}</b>${PA[p]?`<div class="muted">${fmt(PA[p],0)} ha</div>`:""}</td><td class="r">${x.n}</td><td>${Object.entries(x.prods).map(([k,q])=>`${esc(k.split("|")[0])} ${qu(q,k.split("|")[1])}`).join("<br>")}</td>${isAdm?`<td class="r num">${money(x.cost)}${x.miss?" +":""}</td><td class="r num">${PA[p]?money(x.cost/num(PA[p])):"—"}</td>`:""}</tr>`).join("")}</table></div>`}
-  else{const m={};js.forEach(j=>(j.products||[]).forEach(pr=>{const k=pr.name+"|"+pr.unit,x=m[k]=m[k]||{q:0,ha:0,cost:null,id:pr.productId};x.q+=(pr.rate||0)*(j.areaHa||0);x.ha+=j.areaHa||0}));
-    Object.values(m).forEach(x=>{const up=isAdm?unitPrice(x.id):null;x.cost=up!=null?up*x.q:null});
+  else{const m={};js.forEach(j=>(j.products||[]).forEach(pr=>{const h=haRate(pr,j.water),k=pr.name+"|"+h.u,x=m[k]=m[k]||{q:0,ha:0,cost:null,id:pr.productId};x.q+=(h.r||0)*(j.areaHa||0);x.ha+=j.areaHa||0}));
+    Object.entries(m).forEach(([k,x])=>{const up=isAdm?unitPrice(x.id):null;x.cost=up!=null?up*toBase(x.q,k.split("|")[1]):null});
     $("#useOut").innerHTML=`<div class="card tscroll"><table><tr><th>Chemical</th><th class="r">Total used</th><th class="r">Hectares</th>${isAdm?`<th class="r">Cost</th>`:""}</tr>${Object.entries(m).sort((a,b)=>a[0].localeCompare(b[0])).map(([k,x])=>`<tr><td><b>${esc(k.split("|")[0])}</b></td><td class="r num">${qu(x.q,k.split("|")[1])}</td><td class="r num">${fmt(x.ha,0)}</td>${isAdm?`<td class="r num">${x.cost!=null?money(x.cost):"—"}</td>`:""}</tr>`).join("")}</table></div>`}}
 ["#u_year","#u_by"].forEach(s=>$(s).addEventListener("change",renderUse));
 
@@ -506,7 +511,7 @@ async function pdf(list){try{
       ["Record made",`${j.createdAt?new Date(j.createdAt).toLocaleString("en-AU"):""} by ${j.byName||""}${j.editedAt?` · edited ${new Date(j.editedAt).toLocaleString("en-AU")} by ${j.editedBy||""}`:""}`]];
     doc.autoTable({startY:25,body:rows,theme:"grid",styles:{fontSize:9,cellPadding:1.8},columnStyles:{0:{cellWidth:48,fontStyle:"bold",fillColor:[238,243,239]}}});
     doc.autoTable({startY:doc.lastAutoTable.finalY+4,head:[["Full product name","Rate /ha","Total used",...(c?["Cost"]:[])]],headStyles:{fillColor:G},styles:{fontSize:9},
-      body:(j.products||[]).map(p=>{const up=c?unitPrice(p.productId):null;return [p.name+(p.batch?` (batch ${p.batch})`:""),`${fmt(p.rate,2)} ${p.unit}`,j.areaHa&&p.rate?qu(p.rate*j.areaHa,p.unit):"",...(c?[up!=null&&j.areaHa?m$(up*toBase(p.rate*j.areaHa,p.unit)):"—"]:[])]})});
+      body:(j.products||[]).map(p=>{const up=c?unitPrice(p.productId):null;const h=haRate(p,j.water);return [p.name+(p.batch?` (batch ${p.batch})`:""),rateLbl(p),j.areaHa&&h.r!=null?qu(h.r*j.areaHa,h.u):"",...(c?[up!=null&&j.areaHa?m$(up*toBase((h.r||0)*j.areaHa,h.u)):"—"]:[])]})});
     if(c)doc.text(`Chemical cost ex GST: ${m$(c.t)}${j.areaHa?"  ·  "+m$(c.t/j.areaHa)+"/ha":""}`,14,doc.lastAutoTable.finalY+6)});
   const name=list.length===1?`Spray record ${list[0].date} ${(list[0].paddocks||[]).join(" ").slice(0,40)}.pdf`:`Spray records ${$("#l_from").value||"all"} to ${$("#l_to").value||today()}.pdf`;
   saveFile(name.replace(/[^\w .-]+/g,""),doc.output("blob"))}catch(e){console.error(e);toast("Couldn't make the PDF – check your signal",true)}}
@@ -528,12 +533,12 @@ let scanRow=null;
 async function scanLabel(file){const m=$("#scanMsg");m.textContent="Reading the label…";const row=scanRow;
   try{const sc=await scanner();if(!sc)throw Object.assign(new Error("Label scanning isn't switched on for this site yet."),{code:"off"});
     const r=await sc.json(`This is a photo of an Australian agricultural chemical label (it may be part of a drum or pack). Read it and return JSON only:
-{"name":"full product name as on the label","active":"active constituent(s) with concentration","type":"herbicide|fungicide|insecticide|seed treatment|adjuvant|fertiliser|other","unit":"L or kg (how it's sold)","apvma":"APVMA approval / registration number","batch":"batch number","expiry":"date or null","pack":"pack size","group":"mode of action group e.g. Group 1","rates":"short summary of the main broadacre rates per ha (cereals, canola, pulses, fallow)","whp":"short summary of withholding periods (harvest, grazing, ESI)","whpData":${WHP_SHAPE},"reentry_hours":number or null,"droplet":"label droplet size or null","notes":"key restrictions: spray drift, buffer zones, rainfastness, plant-back"}
+{"name":"full product name as on the label","active":"active constituent(s) with concentration","type":"herbicide|fungicide|insecticide|adjuvant|tank cleaner|seed treatment|fertiliser|other","unit":"L or kg (how it's sold)","apvma":"APVMA approval / registration number","batch":"batch number","expiry":"date or null","pack":"pack size","group":"mode of action group e.g. Group 1","rates":"short summary of the main broadacre rates per ha (cereals, canola, pulses, fallow)","whp":"short summary of withholding periods (harvest, grazing, ESI)","whpData":${WHP_SHAPE},"reentry_hours":number or null,"droplet":"label droplet size or null","notes":"key restrictions: spray drift, buffer zones, rainfastness, plant-back"}
 ${WHP_RULES} Use null for anything you can't read. Don't guess numbers.`,{images:file});
     if(!r||!r.name)throw new Error("Couldn't read a product name. Try a clearer, closer photo of the front of the label.");
     let id=[...PROD.entries()].find(([,x])=>(x.name||"").toLowerCase()===r.name.toLowerCase())?.[0],added=false;
     if(!id){id=slug(r.name);if(PROD.has(id))id+="-"+Date.now().toString(36).slice(-4);
-      await CH.doc("products/"+id).set({name:r.name,active:r.active||"",unit:r.unit==="kg"?"kg":"L",type:(r.type||"").toLowerCase()||null,apvma:r.apvma||null,group:r.group||null,unconfirmed:true,addedBy:me.name,addedFrom:"label scan",createdAt:new Date().toISOString()});
+      await CH.doc("products/"+id).set({name:r.name,active:r.active||"",unit:r.unit==="kg"?"kg":"L",type:(r.type||"").toLowerCase()||null,typeV:2,apvma:r.apvma||null,group:r.group||null,unconfirmed:true,addedBy:me.name,addedFrom:"label scan",createdAt:new Date().toISOString()});
       await CH.doc("labels/"+id).set({rates:r.rates||"",whp:r.whp||"",whpData:r.whpData||null,other:[r.group,r.droplet&&("Droplet: "+r.droplet),r.notes,r.reentry_hours!=null&&`Re-entry ${r.reentry_hours} hrs`,r.pack&&("Pack "+r.pack)].filter(Boolean).join(" · ")});
       PROD.set(id,{name:r.name,active:r.active,unit:r.unit==="kg"?"kg":"L",type:r.type});LABEL.set(id,{rates:r.rates,whp:r.whp,whpData:r.whpData});added=true}
     const target=row&&row.isConnected?row:(()=>{$("#prods").insertAdjacentHTML("beforeend",prodRow());return $("#prods .prod:last-child")})();
@@ -546,14 +551,15 @@ ${WHP_RULES} Use null for anything you can't read. Don't guess numbers.`,{images
 /* one-off tidy for admins: sort the chemical list into herbicide / fungicide / insecticide / other,
    and turn each label's withholding text into days per crop so they fill in by themselves */
 let tidying=false,tidied=false;
-async function tidyChems(){if(!isAdm||tidying||tidied||!PROD.size||!LABEL.size)return;
-  const noType=[...PROD.entries()].filter(([,x])=>!x.type),noWhp=[...LABEL.entries()].filter(([,x])=>x.whp&&!x.whpData);
+let gotLabels=false;
+async function tidyChems(){if(!isAdm||tidying||tidied||!PROD.size||!gotLabels)return;
+  const noType=[...PROD.entries()].filter(([,x])=>!x.type||(!x.typeV&&["other","adjuvant"].includes(String(x.type).toLowerCase()))),noWhp=[...LABEL.entries()].filter(([,x])=>x.whp&&!x.whpData);
   if(!noType.length&&!noWhp.length){tidied=true;return}tidying=true;
   try{const sc=await scanner();if(!sc)return;
-    if(noType.length){const r=await sc.json(`Classify each Australian farm chemical product by what it is. Return JSON only: {"<id>":"herbicide|fungicide|insecticide|seed treatment|adjuvant|fertiliser|other"}.
-Seed-applied products (e.g. on seed) are "seed treatment". Wetters, oils, ammonium sulphate, drift reducers, tank cleaners are "adjuvant" or "other".
+    if(noType.length){const r=await sc.json(`Classify each Australian farm chemical product by what it is. Return JSON only: {"<id>":"herbicide|fungicide|insecticide|adjuvant|tank cleaner|seed treatment|fertiliser|other"}.
+Seed-applied products (e.g. on seed) are "seed treatment". Wetters, surfactants, crop oils, ammonium sulphate, buffers/acidifiers, drift reducers and anti-foams are "adjuvant". Tank and boom decontaminants/cleaners are "tank cleaner".
 ${JSON.stringify(Object.fromEntries(noType.map(([id,x])=>[id,`${x.name} – ${x.active||""}`])))}`);
-      for(const [id] of noType){const t=String(r&&r[id]||"").toLowerCase();if(t)await CH.doc("products/"+id).update({type:t}).catch(()=>{})}}
+      for(const [id] of noType){const t=String(r&&r[id]||"").toLowerCase();if(t)await CH.doc("products/"+id).update({type:t,typeV:2}).catch(()=>{})}}
     if(noWhp.length){const r=await sc.json(`For each product, turn the withholding period text into numbers. Return JSON only: {"<id>":${WHP_SHAPE}}. ${WHP_RULES}
 ${JSON.stringify(Object.fromEntries(noWhp.map(([id,x])=>[id,x.whp])))}`);
       for(const [id] of noWhp){if(r&&r[id])await CH.doc("labels/"+id).update({whpData:r[id]}).catch(()=>{})}}
@@ -574,7 +580,7 @@ $("#sayGo").onclick=async()=>{const txt=$("#say").value.trim(),m=$("#sayMsg");if
     const prods=[...PROD.values()].filter(sprayable).map(x=>x.name);
     const r=await sc.json(`A farmer is describing a crop spraying job in Australia. Today is ${today()} (${new Date().toLocaleDateString("en-AU",{weekday:"long"})}). Turn it into JSON only:
 {"date":"YYYY-MM-DD or null","paddocks":["names"],"situation":"Crop|Fallow|Pasture|Fence line / non-crop|Pre-sowing knockdown|Other or null","stage":"crop stage or null","target":"weeds/pests or null",
-"products":[{"name":"product name, matched to the farm's list where possible","rate":number,"unit":"L|mL|kg|g","batch":"or null"}],"water":L/ha or null,"tank":L or null,"area_ha":number or null,
+"products":[{"name":"product name, matched to the farm's list where possible","rate":number,"unit":"L|mL|kg|g per hectare, or mL/100L|L/100L when they say per 100 litres","batch":"or null"}],"water":L/ha or null,"tank":L or null,"area_ha":number or null,
 "sprayer":null,"nozzle":null,"droplet":"Fine|Medium|Coarse|Very coarse|Extremely coarse|Ultra coarse or null","pressure":bar or null,"speed":km/h or null,"boom":cm or null,
 "wind_kmh":null,"wind_from":"compass point like NW or null","gusts":null,"temp":null,"humidity":null,"inversion":true/false/null,"changes":"weather changes or null","operator":"or null","notes":"anything else or null"}
 "Mils" = mL. "litres" = L. Rates are per hectare unless they say otherwise. Only fill what they actually said.
@@ -607,7 +613,7 @@ G.doc("settings/padarea").onSnapshot(s=>{PA=s.exists&&s.data().map?s.data().map:
 G.doc("settings/padcrops").onSnapshot(s=>{PC=s.exists?(s.data()||{}):{}},()=>{});
 G.doc("settings/farms").onSnapshot(s=>{FM=s.exists&&Array.isArray(s.data().list)?s.data().list:[];renderPads()},()=>{});
 CH.collection("products").onSnapshot(s=>{const first=!PROD.size;PROD=new Map(s.docs.map(d=>[d.id,d.data()]));if(first||!$("#prods .prod")){const ps=readProds();$("#prods").innerHTML=ps.length?ps.map(prodRow).join(""):prodRow()}$$("#prods .prod").forEach(labelInfo);calc();tidyChems()},()=>{});
-CH.collection("labels").onSnapshot(s=>{LABEL=new Map(s.docs.map(d=>[d.id,d.data()]));$$("#prods .prod").forEach(labelInfo);autoWhp();tidyChems()},()=>{});
+CH.collection("labels").onSnapshot(s=>{LABEL=new Map(s.docs.map(d=>[d.id,d.data()]));gotLabels=true;$$("#prods .prod").forEach(labelInfo);autoWhp();tidyChems()},()=>{});
 if(isAdm)CH.collection("purchases").onSnapshot(s=>{PURCH=s.docs.map(d=>d.data());if(!$("#t-list").classList.contains("hide"))renderList();if(!$("#t-use").classList.contains("hide"))renderUse()},()=>{});
 if(canWork)blank();else{$('[data-tab="new"]').classList.add("hide");go("list")}
 $("#l_from").value=today().slice(0,4)+"-01-01";

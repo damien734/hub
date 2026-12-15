@@ -1,8 +1,8 @@
 // Gunnadoo Command Centre — main app.
 // Uses Firebase Auth (logins) + Cloud Firestore (data). No build step needed.
-import { firebaseConfig, OWNER_EMAILS, OWNER_NAMES } from "./firebase-config.js?v=202612131132";
+import { firebaseConfig, OWNER_EMAILS, OWNER_NAMES } from "./firebase-config.js?v=202612152152";
 // Auto-update: if a newer version of the site has been published, reload once to get it.
-const BUILD = "202612131132";
+const BUILD = "202612152152";
 (async () => {
   try {
     if (navigator.onLine === false) return;
@@ -22,7 +22,7 @@ import {
   query, where, orderBy, serverTimestamp, writeBatch
 } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 
-import { loadFarm, grain, workshop, spray, today } from "./farmdata.js?v=202612131132";
+import { loadFarm, grain, workshop, spray, today } from "./farmdata.js?v=202612152152";
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 let db;
@@ -199,7 +199,7 @@ function route() {
 async function renderHome() {
   app.innerHTML = `<h1>G'day ${esc(me.name)}</h1><p class="muted">Everything for running Gunnadoo Grain, in one spot.</p>
     <div id="bkNudge"></div><div id="dash"></div>
-    <h2>Farm apps</h2><div class="tiles" id="tiles"></div>`;
+    <h2>Farm apps</h2><div class="tiles" id="tiles"></div><div id="dashGrain"></div>`;
   if (isAdmin()) lastBackup().then((b) => {
     const days = b ? Math.floor((Date.now() - b.at) / 864e5) : null;
     if (days != null && days < 30) return;
@@ -254,10 +254,8 @@ async function renderDash() {
   const tod = inn.filter((d) => d.date === t), byCrop = {}; inn.forEach((d) => (byCrop[d.crop] = (byCrop[d.crop] || 0) + g.cleanT(d)));
   const lv = g.levels().filter((x) => x.left > 0.005).sort((a, b) => (b.pct ?? -1) - (a.pct ?? -1));
   const cards = [];
-  if (inn.length) cards.push(`<a class="dcard" href="grain.html"><div class="dh">🌾 Harvest ${yr}</div>
-    <div class="dbig">${nf(sum(tod), 1)} t <small>today (${tod.length} load${tod.length === 1 ? "" : "s"})</small></div>
-    <div>${nf(sum(inn), 0)} t this season</div><div class="dsm">${Object.entries(byCrop).sort((a, b) => b[1] - a[1]).map(([c, v]) => `${esc(c)} ${nf(v, 0)} t`).join(" · ")}</div></a>`);
-  if (lv.length) cards.push(`<a class="dcard" href="grain.html#silo"><div class="dh">🛢 Silos & bags</div>
+  const gcards = [];
+  if (lv.length) gcards.push(`<a class="dcard" href="grain.html#silo"><div class="dh">🛢 Silos & bags</div>
     <div class="dbig">${nf(lv.reduce((a, x) => a + x.left, 0), 0)} t <small>stored on farm</small></div>
     ${lv.slice(0, 4).map((x) => `<div class="dbar"><span>${esc(x.site)}${x.main ? ` <span class="dsm">${esc(x.main)}</span>` : ""}</span><span>${x.pct != null && !x.bag ? nf(x.pct, 0) + "%" : nf(x.left, 0) + " t"}</span>${x.pct != null ? `<i style="width:${Math.min(100, x.pct)}%;background:${x.bag ? "#1565c0" : x.pct >= 95 ? "#c62828" : x.pct >= 80 ? "#e09b1a" : "#2e7d32"}"></i>` : ""}</div>`).join("")}</a>`);
   if (F.machines.length) { const bad = w.due.filter((x) => x.s === "bad");
@@ -276,14 +274,16 @@ async function renderDash() {
     { const unsold = {}; g.levels().forEach((x) => { if (x.left > 0.005 && x.main) Object.entries(x.crops).forEach(([c, t]) => { if (t > 0.005) unsold[c] = (unsold[c] || 0) + t; }); });
       g.sales.filter((d) => g.saleOf(d) === "warehouse").forEach((d) => (unsold[d.crop] = (unsold[d.crop] || 0) + g.cleanT(d)));
       const ent = Object.entries(unsold).filter(([, t]) => t > 0.005); let v = 0, miss = 0; ent.forEach(([c, t]) => F.EST[c] != null ? (v += F.EST[c] * t) : miss++);
-      if (ent.length) cards.push(`<a class="dcard" href="grain.html#tot"><div class="dh">📦 Unsold grain</div><div class="dbig">${v ? $m(v) : "—"} <small>estimated value</small></div>
+      if (ent.length) gcards.push(`<a class="dcard" href="grain.html#tot"><div class="dh">📦 Unsold grain</div><div class="dbig">${v ? $m(v) : "—"} <small>estimated value</small></div>
         <div class="dsm">${ent.map(([c, t]) => `${esc(c)} ${nf(t, 0)} t${F.EST[c] != null ? ` @ $${nf(F.EST[c])}` : ""}`).join(" · ")}</div>${miss ? `<div class="dsm">Put estimated $/t in Grain Tracker → Totals</div>` : ""}</a>`); }
-    if (sold.length) cards.push(`<a class="dcard${over ? " alert" : ""}" href="grain.html#con"><div class="dh">💰 Grain payments</div>
+    if (sold.length) gcards.push(`<a class="dcard${over ? " alert" : ""}" href="grain.html#con"><div class="dh">💰 Grain payments</div>
       <div class="dbig">${$m(owing)} <small>owing</small></div>
       ${over ? `<div><b class="dred">${$m(over)} overdue</b> (${nOver} load${nOver > 1 ? "s" : ""})</div>` : `<div>Nothing overdue ✓</div>`}
       ${nNo ? `<div class="dsm">${nNo} sold load${nNo > 1 ? "s have" : " has"} no price yet</div>` : ""}</a>`);
   }
   el.innerHTML = cards.length ? `<div class="dgrid">${cards.join("")}</div>` : "";
+  const eg = document.getElementById("dashGrain");
+  if (eg) eg.innerHTML = gcards.length ? `<h2>Grain</h2><div class="dgrid">${gcards.join("")}</div>` : "";
 }
 const addD = (d, n) => { const x = new Date(d + "T00:00:00"); x.setDate(x.getDate() + n); return x.toLocaleDateString("en-CA"); };
 

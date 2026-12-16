@@ -234,7 +234,7 @@ dialog .in{padding:16px;display:grid;gap:10px;max-height:85vh;overflow:auto}
 <datalist id="sprayerList"></datalist><datalist id="nozzleList"></datalist><datalist id="opList"></datalist>
 
 <script type="module">
-import {requireMember,makeDb,getScanner} from "./core.js?v=202612160124";
+import {requireMember,makeDb,getScanner} from "./core.js?v=202612160948";
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const num=v=>{if(v==null||v==="")return null;const n=Number(String(v).replace(/,/g,""));return isFinite(n)?n:null};
@@ -591,15 +591,17 @@ ${JSON.stringify(Object.fromEntries(noWhp.map(([id,x])=>[id,x.whp])))}`);
   catch(e){console.warn("Chemical tidy-up skipped",e)}finally{tidying=false}}
 
 /* tell me about the spray: words in, form filled */
-let rec=null;
+let rec=null,autoGo=false;
+$("#say").addEventListener("focus",()=>{scanner().catch(()=>{})},{once:true});   // load the AI while they talk
 $("#sayMic").onclick=()=>{const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(!SR){$("#sayMsg").textContent="Tap in the box, then use the 🎤 on your keyboard to talk.";$("#say").focus();return}
-  if(rec){rec.stop();return}rec=new SR();rec.lang="en-AU";rec.continuous=true;rec.interimResults=false;const base=$("#say").value;let got="";
+  if(rec){rec.stop();return}autoGo=true;scanner().catch(()=>{});rec=new SR();rec.lang="en-AU";rec.continuous=true;rec.interimResults=false;const base=$("#say").value;let got="";
   rec.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++)if(e.results[i].isFinal)got+=e.results[i][0].transcript+" ";$("#say").value=(base?base+" ":"")+got};
-  rec.onend=()=>{rec=null;$("#sayMic").textContent="🎙 Talk"};rec.onerror=()=>{$("#sayMsg").textContent="The mic didn't work – use the 🎤 on your keyboard instead."};
+  rec.onend=()=>{rec=null;$("#sayMic").textContent="🎙 Talk";if(autoGo&&$("#say").value.trim())$("#sayGo").click()};rec.onerror=()=>{$("#sayMsg").textContent="The mic didn't work – use the 🎤 on your keyboard instead."};
   rec.start();$("#sayMic").textContent="⏹ Stop";$("#sayMsg").textContent="Listening…"};
-$("#sayGo").onclick=async()=>{const txt=$("#say").value.trim(),m=$("#sayMsg");if(!txt){m.textContent="Say or type what you sprayed first.";return}if(rec)rec.stop();
-  m.textContent="Filling in…";const b=$("#sayGo");b.disabled=true;
+let saying=false;
+$("#sayGo").onclick=async()=>{const txt=$("#say").value.trim(),m=$("#sayMsg");if(!txt){m.textContent="Say or type what you sprayed first.";return}if(saying)return;if(rec){autoGo=false;rec.stop()}
+  saying=true;const t0=Date.now(),tick=setInterval(()=>{m.textContent=`Filling in… ${Math.round((Date.now()-t0)/1000)}s`},1000);m.textContent="Filling in…";const b=$("#sayGo");b.disabled=true;
   try{const sc=await scanner();if(!sc)throw new Error("The AI helper isn't switched on for this site yet.");
     const prods=[...PROD.values()].filter(sprayable).map(x=>x.name);
     const r=await sc.json(`A farmer is describing a crop spraying job in Australia. Today is ${today()} (${new Date().toLocaleDateString("en-AU",{weekday:"long"})}). Turn it into JSON only:
@@ -611,9 +613,9 @@ $("#sayGo").onclick=async()=>{const txt=$("#say").value.trim(),m=$("#sayMsg");if
 Farm paddocks: ${JSON.stringify(padList())}
 Farm chemicals: ${JSON.stringify(prods)}
 Sprayers: ${JSON.stringify([...new Set([...(SET.sprayers||[]),...JOBS.map(j=>j.sprayer)].filter(Boolean))])}
-What they said: """${txt}"""`);
-    applySaid(r||{});m.textContent="✓ Filled in. Check everything below, then save."}
-  catch(e){console.warn(e);m.textContent=(e&&e.message)||"Couldn't fill it in."}b.disabled=false};
+What they said: """${txt}"""`,{fast:true});
+    clearInterval(tick);applySaid(r||{});m.textContent=`✓ Filled in (${Math.round((Date.now()-t0)/1000)}s). Check everything below, then save.`}
+  catch(e){clearInterval(tick);console.warn(e);m.textContent=(e&&e.message)||"Couldn't fill it in."}b.disabled=false;saying=false};
 function applySaid(r){const set=(sel,v)=>{if(v!=null&&v!=="")$(sel).value=v};
   if(r.date)$("#f_date").value=r.date;
   const pads=padList(),fp=n=>pads.find(p=>p.toLowerCase()===String(n).toLowerCase())||pads.find(p=>p.toLowerCase().replace(/\s/g,"")===String(n).toLowerCase().replace(/\s/g,""));

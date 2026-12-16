@@ -1,7 +1,7 @@
 // Shared login + database helpers for the app pages (grain.html, chemicals.html).
-import { firebaseConfig, OWNER_EMAILS, OWNER_NAMES, RECAPTCHA_SITE_KEY } from "./firebase-config.js?v=202612160124";
+import { firebaseConfig, OWNER_EMAILS, OWNER_NAMES, RECAPTCHA_SITE_KEY } from "./firebase-config.js?v=202612160948";
 // Auto-update: if a newer version of the site has been published, reload once to get it.
-const BUILD = "202612160124";
+const BUILD = "202612160948";
 (async () => {
   try {
     if (navigator.onLine === false) return;
@@ -144,6 +144,7 @@ const blobToBase64 = (b) => new Promise((ok, bad) => {
 // gemini-3.5-flash is a stable model with a longer support window; the others are fallbacks
 // used when a model is busy ("high demand") or unavailable.
 const SCAN_MODELS = ["gemini-3.5-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite"];
+const FAST_MODELS = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.8-flash"];
 const busyErr = (msg) => /\b(500|502|503|504|429)\b|high demand|overloaded|unavailable|try again later|exhausted|deadline/i.test(msg);
 const goneErr = (msg) => /\b404\b|not found|is not supported|no longer available/i.test(msg);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -157,9 +158,11 @@ export async function getScanner() {
     ai = mod.getAI(fb, { backend: new mod.GoogleAIBackend() });
   } catch (e) { console.error("Scanner failed to load", e); return null; }
   const models = {};
-  const modelFor = (name) => models[name] || (models[name] = getGenerativeModel(ai, {
-    model: name, generationConfig: { responseMimeType: "application/json", temperature: 0 },
-  }));
+  // fast: for quick text jobs (like turning a spoken spray record into the form) use the lite model
+  // with minimal "thinking", which answers in a few seconds instead of tens of seconds.
+  const modelFor = (name, quick) => { const k = name + (quick ? "|q" : ""); return models[k] || (models[k] = getGenerativeModel(ai, {
+    model: name, generationConfig: { responseMimeType: "application/json", temperature: 0, ...(quick ? { thinkingConfig: { thinkingLevel: "MINIMAL" } } : {}) },
+  })); };
   const json = async (prompt, opts = {}) => {
     const parts = [prompt];
     const imgs = opts.images ? (Array.isArray(opts.images) ? opts.images : [opts.images]) : [];
@@ -167,10 +170,14 @@ export async function getScanner() {
       parts.push({ inlineData: { mimeType: img.type || "image/jpeg", data: await blobToBase64(img) } });
     }
     let res, lastMsg = "";
-    outer: for (const name of SCAN_MODELS) {
+    const order = opts.fast ? FAST_MODELS : SCAN_MODELS;
+    outer: for (const name of order) {
+      let quick = !!opts.fast;
       for (let attempt = 0; attempt < 2; attempt++) {
-        try { res = await modelFor(name).generateContent(parts); break outer; }
+        try { res = await modelFor(name, quick).generateContent(parts); break outer; }
         catch (e) {
+          // a model that doesn't take the thinking setting: ask it again without
+          if (quick && /thinking|invalid.?argument|\b400\b/i.test(String(e?.message || e))) { quick = false; attempt--; continue; }
           lastMsg = String(e?.message || e) + (e?.code ? " [" + e.code + "]" : "");
           console.warn("Gemini " + name + " attempt " + (attempt + 1) + " failed", e);
           if (/app.?check|\b403\b|permission/i.test(lastMsg) && !busyErr(lastMsg)) {

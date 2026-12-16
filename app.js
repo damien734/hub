@@ -1,8 +1,8 @@
 // Gunnadoo Command Centre — main app.
 // Uses Firebase Auth (logins) + Cloud Firestore (data). No build step needed.
-import { firebaseConfig, OWNER_EMAILS, OWNER_NAMES } from "./firebase-config.js?v=202612152152";
+import { firebaseConfig, OWNER_EMAILS, OWNER_NAMES } from "./firebase-config.js?v=202612160048";
 // Auto-update: if a newer version of the site has been published, reload once to get it.
-const BUILD = "202612152152";
+const BUILD = "202612160048";
 (async () => {
   try {
     if (navigator.onLine === false) return;
@@ -22,7 +22,7 @@ import {
   query, where, orderBy, serverTimestamp, writeBatch
 } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 
-import { loadFarm, grain, workshop, spray, today } from "./farmdata.js?v=202612152152";
+import { loadFarm, grain, workshop, spray, today } from "./farmdata.js?v=202612160048";
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 let db;
@@ -189,7 +189,7 @@ function route() {
   window.scrollTo(0, 0);
   if (page === "machines" && parts[1]) return renderMachine(parts[1]);
   if (page === "machines") return renderMachines();
-  if (page === "maps") return renderMaps();
+  if (page === "maps") return location.replace("paddocks.html");
   if (page === "admin" && isAdmin()) return renderAdmin(parts[1] || "people");
   if (page === "reports" && isAdmin()) return renderReports();
   return renderHome();
@@ -212,7 +212,7 @@ async function renderHome() {
     { icon: "🔧", title: "Gunnadoo Workshop", desc: me.role === "admin" ? "Machinery, services, parts, oils and costs" : "Machinery, service schedules, parts and manuals", href: "workshop.html" },
     { icon: "🧪", title: me.role === "admin" ? "Chemical Costs & Labels" : "Chemical Labels", desc: me.role === "admin" ? "Chemical spend, invoices and label facts" : "Label facts, rates and withholding periods", href: "chemicals.html" },
     { icon: "💧", title: "Spray Diary", desc: me.role === "family" ? "Spray records and withholding periods" : "Record every spray: paddock, mix, weather, withholding", href: "spray.html" },
-    { icon: "🗺️", title: "Paddock maps", desc: "Paddock boundaries and crop types", href: "#/maps", soon: true },
+    { icon: "🗺️", title: "Paddock maps", desc: "Paddocks on satellite with this season's crops, yields, gates and water points", href: "paddocks.html" },
   ];
   if (isAdmin()) builtIn.push({ icon: "📈", title: "Reports", desc: "Paddock gross margins and the year-end report for the accountant", href: "#/reports" });
   if (isAdmin()) builtIn.push({ icon: "⚙️", title: "Admin", desc: "People, logins, backup and homepage links", href: "#/admin" });
@@ -405,13 +405,6 @@ function reportFY() {
       saveBlob(`Gunnadoo year-end ${y}-${String(y + 1).slice(2)}.pdf`, d.output("blob")); } catch (e) { console.error(e); toast("Couldn't make the PDF – check your signal"); } };
   };
   document.getElementById("fyY").onchange = draw; draw();
-}
-
-// ---------- maps placeholder ----------
-function renderMaps() {
-  app.innerHTML = `<a class="back" href="#/">← Home</a><h1>Paddock maps</h1>
-  <div class="card"><p>This is where your paddock map will go: boundaries drawn on satellite imagery, each paddock with its name, hectares and this season's crop.</p>
-  <p class="muted">Not built yet. When you're ready, tell Claude which paddocks you have and whether you've got boundary files (for example KML/shapefiles from a yield monitor or precision-ag software) or want to draw them by hand.</p></div>`;
 }
 
 // ---------- machinery ----------
@@ -675,7 +668,7 @@ const BACKUP_COLS = ["users", "invites", "tiles",
   "grain_deliveries", "grain_outloads", "grain_contracts", "grain_pricing", "grain_lists", "grain_settings",
   "chem_products", "chem_purchases", "chem_labels",
   "workshop_machines", "workshop_logs", "workshop_oils", "workshop_photos", "workshop_prices", "workshop_prestart",
-  "spray_jobs", "spray_settings"];
+  "spray_jobs", "spray_settings", "maps_data"];
 const toPlain = (v) => v && typeof v.toMillis === "function" ? { __ts: v.toMillis() }
   : Array.isArray(v) ? v.map(toPlain) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, toPlain(x)])) : v;
 const fromPlain = (v) => v && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length === 1 && typeof v.__ts === "number" ? new Date(v.__ts)
@@ -714,7 +707,7 @@ function adminBackup() {
 }
 
 // ---------- admin: import data file ----------
-const IMPORTABLE = /^(users|invites|tiles|grain_(deliveries|outloads|contracts|pricing|lists|settings)|chem_(products|purchases|labels)|workshop_(machines|logs|oils|photos|prices|prestart)|spray_(jobs|settings)|machines)$/;
+const IMPORTABLE = /^(users|invites|tiles|grain_(deliveries|outloads|contracts|pricing|lists|settings)|chem_(products|purchases|labels)|workshop_(machines|logs|oils|photos|prices|prestart)|spray_(jobs|settings)|maps_data|machines)$/;
 function adminImport() {
   const body = document.getElementById("adminBody");
   body.innerHTML = `<div class="card"><h3>Import a data file</h3>

@@ -158,6 +158,13 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // ---- Paddock Maps ----
+    // Paddock boundaries, gates and water points (one document, kept out of the public code): everyone reads, admin loads them.
+    match /maps_data/{id} {
+      allow read: if isMember();
+      allow write: if isAdmin();
+    }
+
     // Machinery register + service history (old built-in section, no longer on the homepage).
     match /machines/{id} {
       allow read: if isMember();

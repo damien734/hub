@@ -12,5 +12,8 @@
 - Offline: core.js turns on Firestore's persistent cache and sw.js caches the app shell; db writes resolve once
   stored on the phone (badge shows what's waiting). Shared dashboard/report sums live in farmdata.js.
 - Apps: index (app.js: dashboard, admin, backup, reports), grain, workshop, chemicals, spray (Spray Diary), ask.
+- paddocks.html (Paddock Maps): boundaries + landmarks live ONLY in Firestore maps_data/main (JSON strings, Firestore can't
+  hold nested arrays); never commit boundary files. Crops/t/ha come live from grain_deliveries + grain_settings/padcrops,
+  withholding from spray_jobs. Names match loosely (norm(): case, spaces, Nth/Sth) plus each paddock's aliases.
 - Test with Playwright + fake Firebase modules (see /home/claude/work: home.js, fake/, fakecore.js).
 - Never commit data exports (they contain prices); the repo is public.

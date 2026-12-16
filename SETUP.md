@@ -81,6 +81,6 @@ Ask Claude for a change. Claude gives you updated files, and you upload them to 
 
 ## Known limits of this first version
 
-- **Paddock maps** is a placeholder.
+- **Paddock maps** reads its boundaries from Firebase (`maps_data`), not from this public code. To load or replace them, an admin taps **⬆ Boundaries** on the map page (or Admin → Import / restore) and picks the boundary file Claude provides. Keep that file off GitHub.
 - **Grain Tracker** and **Chemical Costs** are linked tiles that still live in Claude, so they only open for people signed in to Claude with access. The next step is to move them into this site with their data in Firebase. Then they get the same logins, and staff can have a no-pricing view.
 - **Not yet tested against a live Firebase project.** Report anything that doesn't work as expected.

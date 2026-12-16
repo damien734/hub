@@ -150,8 +150,8 @@ dialog .in{padding:16px;display:grid;gap:10px;max-height:85vh;overflow:auto}
 
   <div class="card">
    <div class="sec"><span class="n">5</span>Weather</div>
-   <div class="row"><button type="button" id="wxNow">🌤 Refresh the weather</button><span class="muted" id="wxMsg"></span></div>
-   <div class="muted" style="font-size:.85rem">Filled in by itself when you start a record, from a weather model for your farm, so it's an estimate. Check it against your own wind meter and change anything that's off.</div>
+   <div class="row" style="align-items:end"><label style="flex:0 0 150px">Time of spraying<input type="time" id="w_time"></label><button type="button" id="wxNow">🌤 Get the weather for this time</button></div><div class="muted" id="wxMsg"></div>
+   <div class="muted" style="font-size:.85rem">Filled in by itself for right now when you start a record. Change the date or time and it looks up the weather for then, even weeks or years back. It's from a weather model for your farm, so it's an estimate: check it against your own wind meter and change anything that's off.</div>
    <div class="grid">
     <label>Wind (km/h)<input type="number" id="w_ws" step="0.5" inputmode="decimal"></label>
     <label>Wind from<select id="w_wd"><option value="">—</option></select></label>
@@ -234,7 +234,7 @@ dialog .in{padding:16px;display:grid;gap:10px;max-height:85vh;overflow:auto}
 <datalist id="sprayerList"></datalist><datalist id="nozzleList"></datalist><datalist id="opList"></datalist>
 
 <script type="module">
-import {requireMember,makeDb,getScanner} from "./core.js?v=202612160948";
+import {requireMember,makeDb,getScanner} from "./core.js?v=202612160954";
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const num=v=>{if(v==null||v==="")return null;const n=Number(String(v).replace(/,/g,""));return isFinite(n)?n:null};
@@ -377,18 +377,30 @@ async function wxFetch(){let la=num(SET.lat),lo=num(SET.lon);wxWhere="the farm";
   if(la==null||lo==null){const t=await findTown(SET.property);
     if(t){la=t.lat;lo=t.lon;wxWhere=t.name;if(isAdm)db.doc("settings/main").set({...SET,lat:t.lat,lon:t.lon}).catch(()=>{})}
     else{const pos=await phonePos().catch(e=>{throw Object.assign(new Error("location"),{why:geoErr(e)})});la=pos.coords.latitude;lo=pos.coords.longitude;wxWhere="where you are"}}
-  const u=`https://api.open-meteo.com/v1/forecast?latitude=${la}&longitude=${lo}&current=temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m&hourly=precipitation_probability,precipitation&forecast_days=2&timezone=auto&wind_speed_unit=kmh`;
-  let r;try{r=await fetch(u)}catch(e){throw Object.assign(new Error("net"),{why:"net"})}if(!r.ok)throw Object.assign(new Error("weather "+r.status),{why:"svc"});return r.json()}
+  return wxHour(la,lo,$("#f_date").value||today(),$("#w_time").value||nowT())}
+/* weather for one hour on one day: the live forecast service covers recent days; older days come from
+   Open-Meteo's historical forecast store, then their long-term archive (back to 1940) */
+const WXV="temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m";
+async function wxHour(la,lo,date,time){const [hh,mm]=String(time).split(":").map(Number),hr=String(Math.min(23,Math.round((hh||0)+(mm||0)/60))).padStart(2,"0")+":00",key=`${date}T${hr}`,q=`latitude=${la}&longitude=${lo}&hourly=${WXV}&timezone=auto&wind_speed_unit=kmh&start_date=${date}&end_date=${date}`;
+  const hosts=["https://api.open-meteo.com/v1/forecast","https://historical-forecast-api.open-meteo.com/v1/forecast","https://archive-api.open-meteo.com/v1/archive"];let net=false;
+  for(const h of hosts){let r;try{r=await fetch(`${h}?${q}`)}catch(e){net=true;continue}if(!r.ok)continue;const j=await r.json(),H=j.hourly||{},i=(H.time||[]).indexOf(key);
+    if(i<0||H.wind_speed_10m?.[i]==null)continue;
+    return {current:{time:key,temperature_2m:H.temperature_2m[i],relative_humidity_2m:H.relative_humidity_2m[i],wind_speed_10m:H.wind_speed_10m[i],wind_direction_10m:H.wind_direction_10m[i],wind_gusts_10m:H.wind_gusts_10m?.[i]}}}
+  throw Object.assign(new Error("no weather"),{why:net?"net":"svc"})}
 const IOS_LOC="On iPhone: Settings → Privacy & Security → Location Services → turn it on, then Safari Websites → While Using the App. Then reopen this page and tap Allow.";
 $("#wxNow").onclick=async()=>{const m=$("#wxMsg");m.textContent="Getting the weather…";
-  try{const w=await wxFetch(),c=w.current||{};wxAt=c.time?c.time.slice(11,16):nowT();
+  if(!$("#w_time").value)$("#w_time").value=nowT();
+  try{const w=await wxFetch(),c=w.current||{};wxAt=$("#w_time").value;
     $("#w_ws").value=c.wind_speed_10m??"";$("#w_wd").value=dirOf(c.wind_direction_10m);$("#w_wg").value=c.wind_gusts_10m??"";$("#w_t").value=c.temperature_2m??"";$("#w_rh").value=c.relative_humidity_2m??"";
-    m.textContent=`✓ Weather at ${wxAt} for ${wxWhere}. Check it against your wind meter.`;showDT()}
+    const d=$("#f_date").value||today();m.textContent=`✓ Weather for ${d===today()?"today":dfmt(d)} around ${c.time.slice(11,16)} ${wxWhere==="the farm"||wxWhere==="where you are"?wxWhere==="the farm"?"at the farm":"where you are":"at "+wxWhere}. Check it against your wind meter.`;showDT()}
   catch(e){console.warn(e);const w=e&&e.why;
     m.textContent=w==="denied"?"Couldn't get the weather: the farm's location isn't set and the phone is blocking location. "+(isAdm?"Fix it once in ⚙️ Setup (Find from the address). ":"Ask Damo to set the farm location in ⚙️ Setup. ")+IOS_LOC
       :w==="nofix"||w==="nogps"?"Couldn't get the weather: no farm location in ⚙️ Setup and the phone couldn't find where it is. "+(isAdm?"Set it once in ⚙️ Setup.":"Ask Damo to set the farm location in ⚙️ Setup.")
-      :w==="svc"?"The weather service didn't answer. Try 🌤 Refresh in a minute, or type it in.":"Couldn't reach the weather service (no signal?). Type it in from your wind meter."}};
-let wxAt="";
+      :w==="svc"?"No weather found for that date and time (or the weather service didn't answer). Try again in a minute, or type it in.":"Couldn't reach the weather service (no signal?). Type it in from your wind meter."}};
+let wxAt="",wxT=null;
+/* change the date or the time and the weather is looked up again for then (history included) */
+const wxAgain=()=>{clearTimeout(wxT);wxT=setTimeout(()=>{if($("#f_date").value&&$("#w_time").value)$("#wxNow").click()},700)};
+$("#w_time").addEventListener("change",wxAgain);$("#f_date").addEventListener("change",wxAgain);
 
 /* ---------- withholding ---------- */
 function whpCalc(){const d=$("#f_date").value||today(),h=num($("#h_whp").value),g=num($("#g_whp").value),e=num($("#e_esi").value);
@@ -396,7 +408,7 @@ function whpCalc(){const d=$("#f_date").value||today(),h=num($("#h_whp").value),
 ["#h_whp","#g_whp","#e_esi","#f_date"].forEach(s=>$(s).addEventListener("input",whpCalc));
 
 /* ---------- read / fill the form ---------- */
-function readForm(){const old=editId&&JOBS.find(x=>x.id===editId);return {date:$("#f_date").value,start:old?(old.start||""):(wxAt||nowT()),end:old?(old.end||""):"",paddocks:[...selPads],farm:$("#f_farm").value||null,
+function readForm(){const old=editId&&JOBS.find(x=>x.id===editId);return {date:$("#f_date").value,start:$("#w_time").value||(old?(old.start||""):nowT()),end:old?(old.end||""):"",paddocks:[...selPads],farm:$("#f_farm").value||null,
   areaHa:num($("#f_ha").value),situation:$("#f_sit").value,crop:$("#f_crop").value.trim(),stage:$("#f_stage").value.trim(),target:$("#f_target").value.trim(),
   products:readProds(),water:num($("#f_water").value),tank:num($("#f_tank").value),
   sprayer:$("#f_sprayer").value.trim(),nozzle:$("#f_nozzle").value.trim(),droplet:$("#f_drop").value,pressure:num($("#f_bar").value),speed:num($("#f_speed").value),boom:num($("#f_boom").value),
@@ -404,7 +416,7 @@ function readForm(){const old=editId&&JOBS.find(x=>x.id===editId);return {date:$
   whp:{harvest:num($("#h_whp").value),graze:num($("#g_whp").value),esi:num($("#e_esi").value),reentry:num($("#r_entry").value)},
   neighbours:$("#f_neigh").checked,operator:$("#f_op").value.trim(),cert:$("#f_cert").value.trim(),notes:$("#f_notes").value.trim()}}
 function fillForm(j,copy){const v=(s,x)=>{$(s).value=x??""};
-  v("#f_date",copy?today():j.date);selPads=new Set(copy?[]:(j.paddocks||[]));
+  v("#f_date",copy?today():j.date);v("#w_time",copy?nowT():(j.start||""));selPads=new Set(copy?[]:(j.paddocks||[]));
   v("#f_ha",copy?"":j.areaHa);delete $("#f_ha").dataset.typed;if(!copy&&j.areaHa!=null)$("#f_ha").dataset.typed="1";
   v("#f_sit",j.situation||"Crop");v("#f_crop",j.crop);v("#f_stage",copy?"":j.stage);v("#f_target",j.target);
   $("#prods").innerHTML=(j.products||[]).map(prodRow).join("")||prodRow();$$("#prods .prod").forEach(labelInfo);
@@ -420,7 +432,7 @@ function setupDefaults(){const last=[...JOBS].sort((a,b)=>(b.createdAt||0)-(a.cr
 function blank(){editId=null;$("#editNote").classList.add("hide");$("#cancelEdit").classList.add("hide");$("#save").textContent="💾 Save spray record";
   fillForm({date:today(),operator:me.name,situation:"Crop",products:[]},false);setupDefaults();
   ["#h_whp","#g_whp","#e_esi"].forEach(sel=>delete $(sel).dataset.typed);$("#whpNote").textContent="Filled in from the labels for the crop, using the longest of the chemicals in the mix. Change them if needed.";
-  $("#f_op").value=me.name;$("#f_date").value=today();$("#say").value="";$("#sayMsg").textContent="";wxAt="";clearNeed();
+  $("#f_op").value=me.name;$("#f_date").value=today();$("#w_time").value=nowT();$("#say").value="";$("#sayMsg").textContent="";wxAt="";clearNeed();
   autoWx()}
 /* weather fills itself in once the farm's location has loaded (or after a few seconds) */
 let wantWx=false,gotSet=false;
@@ -605,7 +617,7 @@ $("#sayGo").onclick=async()=>{const txt=$("#say").value.trim(),m=$("#sayMsg");if
   try{const sc=await scanner();if(!sc)throw new Error("The AI helper isn't switched on for this site yet.");
     const prods=[...PROD.values()].filter(sprayable).map(x=>x.name);
     const r=await sc.json(`A farmer is describing a crop spraying job in Australia. Today is ${today()} (${new Date().toLocaleDateString("en-AU",{weekday:"long"})}). Turn it into JSON only:
-{"date":"YYYY-MM-DD or null","paddocks":["names"],"situation":"Crop|Fallow|Pasture|Fence line / non-crop|Pre-sowing knockdown|Other or null","stage":"crop stage or null","target":"weeds/pests or null",
+{"date":"YYYY-MM-DD or null","time":"HH:MM 24-hour time they sprayed, or null (e.g. 'this morning about 7' = 07:00)","paddocks":["names"],"situation":"Crop|Fallow|Pasture|Fence line / non-crop|Pre-sowing knockdown|Other or null","stage":"crop stage or null","target":"weeds/pests or null",
 "products":[{"name":"product name, matched to the farm's list where possible","rate":number,"unit":"L|mL|kg|g per hectare, or mL/100L|L/100L when they say per 100 litres","batch":"or null"}],"water":L/ha or null,"tank":L or null,"area_ha":number or null,
 "sprayer":null,"nozzle":null,"droplet":"Fine|Medium|Coarse|Very coarse|Extremely coarse|Ultra coarse or null","pressure":bar or null,"speed":km/h or null,"boom":cm or null,
 "wind_kmh":null,"wind_from":"compass point like NW or null","gusts":null,"temp":null,"humidity":null,"inversion":true/false/null,"changes":"weather changes or null","operator":"or null","notes":"anything else or null"}
@@ -617,7 +629,8 @@ What they said: """${txt}"""`,{fast:true});
     clearInterval(tick);applySaid(r||{});m.textContent=`✓ Filled in (${Math.round((Date.now()-t0)/1000)}s). Check everything below, then save.`}
   catch(e){clearInterval(tick);console.warn(e);m.textContent=(e&&e.message)||"Couldn't fill it in."}b.disabled=false;saying=false};
 function applySaid(r){const set=(sel,v)=>{if(v!=null&&v!=="")$(sel).value=v};
-  if(r.date)$("#f_date").value=r.date;
+  if(r.date)$("#f_date").value=r.date;if(r.time&&/^\d{1,2}:\d{2}$/.test(r.time))$("#w_time").value=r.time.padStart(5,"0");
+  if((r.date||r.time)&&r.wind_kmh==null)wxAgain();
   const pads=padList(),fp=n=>pads.find(p=>p.toLowerCase()===String(n).toLowerCase())||pads.find(p=>p.toLowerCase().replace(/\s/g,"")===String(n).toLowerCase().replace(/\s/g,""));
   if(r.paddocks&&r.paddocks.length){selPads=new Set();r.paddocks.forEach(n=>{const p=fp(n);if(p)selPads.add(p);else{L.paddocks=[...(L.paddocks||[]),n];selPads.add(n)}});if(r.area_ha){$("#f_ha").value=r.area_ha;$("#f_ha").dataset.typed="1"}padsChanged()}
   if(r.situation&&[...$("#f_sit").options].some(o=>o.value===r.situation))$("#f_sit").value=r.situation;set("#f_stage",r.stage);set("#f_target",r.target);

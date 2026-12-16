@@ -65,8 +65,14 @@ button.danger{color:var(--bad);border-color:var(--bad)}
 .prod .lab{font-size:.85rem;color:var(--muted);background:var(--accent-soft);border-radius:6px;padding:6px 8px}
 .need{border-color:var(--bad)!important;background:var(--bad-soft)!important}
 .needmsg{color:var(--bad);font-weight:700}
-.calc{background:var(--accent-soft);border-radius:8px;padding:10px;display:grid;gap:4px}
-.calc b{font-family:var(--f-mono)}
+/* chemical totals: high-contrast panel, easy to read in the sun */
+.calc{background:#14382b;color:#fff;border-radius:12px;padding:14px 16px;display:grid;gap:2px}
+.calc .ch{font-size:1rem;color:#bfe6cf;font-weight:600;margin-bottom:4px}
+.calc .ch b{color:#fff;font-size:1.1rem}
+.calc .cr{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:8px 0;border-top:1px solid rgba(255,255,255,.18);font-size:1.15rem;font-weight:600}
+.calc .cr b{font-size:1.45rem;font-weight:800;color:#ffe066;white-space:nowrap;font-variant-numeric:tabular-nums}
+.calc .cn{color:#ffd0c8;font-size:.95rem}
+.calc.empty{background:var(--accent-soft);color:var(--muted)}
 .dt{display:inline-block;padding:2px 8px;border-radius:12px;font-weight:700}
 .ok{background:#d8f0dc;color:#1b5e20}.mid{background:var(--warn-soft);color:var(--warn)}.no{background:var(--bad-soft);color:var(--bad)}
 .rec{border:1px solid var(--line);border-radius:var(--r);background:var(--panel);padding:12px;display:grid;gap:4px}
@@ -233,7 +239,7 @@ dialog .in{padding:16px;display:grid;gap:10px;max-height:85vh;overflow:auto}
 <datalist id="nozzleList"></datalist><datalist id="opList"></datalist>
 
 <script type="module">
-import {requireMember,makeDb,getScanner} from "./core.js?v=202612161056";
+import {requireMember,makeDb,getScanner} from "./core.js?v=202612161100";
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const num=v=>{if(v==null||v==="")return null;const n=Number(String(v).replace(/,/g,""));return isFinite(n)?n:null};
@@ -352,11 +358,12 @@ function autoWhp(){const crop=($("#f_crop").value||"").split(" / ")[0],ps=readPr
 ["#h_whp","#g_whp","#e_esi"].forEach(sel=>$(sel).addEventListener("input",()=>$(sel).dataset.typed="1"));
 
 /* total product, per tank, and how many tanks */
-function calc(){const ha=num($("#f_ha").value),water=num($("#f_water").value),tank=num($("#f_tank").value),ps=readProds();
-  if(!ha){$("#calc").innerHTML=`<span class="muted">Pick paddocks (or type the hectares) to see totals and the mix per tank.</span>`;return}
-  const totW=water?water*ha:null,tanks=totW&&tank?totW/tank:null,haTank=water&&tank?tank/water:null;
-  $("#calc").innerHTML=`<div>Area <b>${fmt(ha,1)} ha</b>${totW?` · Total mix <b>${fmt(totW,0)} L</b>`:""}${tanks?` · <b>${fmt(tanks,1)}</b> tank loads (${fmt(haTank,1)} ha per tank)`:""}</div>`+
-   ps.filter(p=>p.rate).map(p=>{const h=haRate(p,water);return h.r==null?`<div>${esc(p.name||"?")}: put in the water rate to work out the total</div>`:`<div>${esc(p.name||"?")}: total <b>${qu(h.r*ha,h.u)}</b>${haTank?` · per full tank <b>${qu(h.r*haTank,h.u,2)}</b>`:""}</div>`}).join("")}
+/* what's needed for the whole area */
+function calc(){const ha=num($("#f_ha").value),water=num($("#f_water").value),ps=readProds(),box=$("#calc");
+  if(!ha){box.className="calc empty";box.innerHTML=`Pick paddocks (or type the hectares) to see how much you need.`;return}
+  box.className="calc";const totW=water?water*ha:null;
+  box.innerHTML=`<div class="ch">Needed for <b>${fmt(ha,1)} ha</b>${totW?` · water <b>${fmt(totW,0)} L</b>`:""}</div>`+
+   (ps.filter(p=>p.rate).map(p=>{const h=haRate(p,water);return h.r==null?`<div class="cr"><span>${esc(p.name||"?")}</span><span class="cn">add the water rate</span></div>`:`<div class="cr"><span>${esc(p.name||"?")}</span><b>${qu(h.r*ha,h.u)}</b></div>`}).join("")||`<div class="cr"><span class="cn">Add the chemicals and rates above</span></div>`)}
 ["#f_water","#f_tank"].forEach(s=>$(s).addEventListener("input",calc));
 
 /* ---------- weather ---------- */

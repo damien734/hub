@@ -159,10 +159,11 @@ service cloud.firestore {
     }
 
     // ---- Paddock Maps ----
-    // Paddock boundaries, gates and water points (one document, kept out of the public code): everyone reads, admin loads them.
+    // Paddock boundaries, gates and water points (one document, kept out of the public code):
+    // everyone signed in can look; only Damo can load or change boundaries.
     match /maps_data/{id} {
       allow read: if isMember();
-      allow write: if isAdmin();
+      allow write: if isHistoryEditor();
     }
 
     // Machinery register + service history (old built-in section, no longer on the homepage).

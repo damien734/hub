@@ -30,6 +30,10 @@ button:hover{background:#225955}
 #msg{position:absolute;z-index:1001;left:50%;top:40%;transform:translate(-50%,-50%);background:#fff;padding:18px 20px;border-radius:12px;box-shadow:0 4px 20px rgba(0,0,0,.25);max-width:92vw;width:440px;font-size:15px;line-height:1.4}
 #msg h3{margin:0 0 6px;color:var(--teal-dark)}
 .hide{display:none!important}
+#msg label{display:block;font-weight:600;font-size:13px;margin:10px 0 3px}
+#msg select{width:100%;border:1px solid #ccc}
+#msg .row{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+#msg .prev{margin-top:10px;font-size:14px;background:#f3f6f5;border-radius:8px;padding:8px 10px}
 .pad-label{background:none;border:none}
 .pad-label div{width:max-content;transform:translate(-50%,-50%);text-align:center;color:#fff;font-weight:700;font-size:13px;line-height:1.15;white-space:nowrap;text-shadow:0 0 3px #000,0 0 3px #000,0 0 5px #000;pointer-events:none}
 .pad-label small{display:block;font-weight:600;font-size:11px}
@@ -57,7 +61,8 @@ button:hover{background:#225955}
     <button id="btnLocate" title="Show my location">📍 Me</button>
     <button id="btnAll" title="Zoom to all farms">All farms</button>
     <button id="btnKml" title="Download for Google Earth">Google Earth file</button>
-    <button id="btnImport" class="hide" title="Admin: load a new boundary file">⬆ Boundaries</button>
+    <button id="btnImport" class="hide" title="Load a new boundary file">⬆ Boundaries</button>
+    <button id="btnMerge" class="hide" title="Merge one paddock into another">🔀 Merge paddocks</button>
     <input type="file" id="impFile" accept=".json,application/json" class="hide">
   </div>
   <div id="summary">Loading…</div>
@@ -66,7 +71,7 @@ button:hover{background:#225955}
 <div id="msg" class="hide"></div>
 
 <script type="module">
-import {requireMember,makeDb} from "./core.js?v=202612160048";
+import {requireMember,makeDb} from "./core.js?v=202612160102";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmt=(n,d=2)=>Number(n).toLocaleString("en-AU",{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -76,7 +81,9 @@ const dshort=d=>new Date(d+"T00:00:00").toLocaleDateString("en-AU",{day:"numeric
 // Paddock names are matched loosely: case, spaces and "Nth/Sth" vs "North/South" don't matter.
 const norm=s=>String(s||"").toLowerCase().replace(/\bnth\b/g,"north").replace(/\bsth\b/g,"south").replace(/[^a-z0-9]/g,"");
 const collator=new Intl.Collator("en",{numeric:true});
+let dialogOpen=false;
 const showMsg=html=>{const m=$("#msg");m.innerHTML=html;m.classList.toggle("hide",!html)};
+const closeDialog=()=>{dialogOpen=false;showMsg("")};
 
 const FARM_COLOURS={"walkyrie":"#ffd23f","warrawillah":"#4fc3f7","oldroundhill":"#ff8a65"};
 const farmColour=f=>FARM_COLOURS[norm(f)]||"#ffffff";
@@ -249,6 +256,56 @@ $("#btnKml").onclick=()=>{
   k+=`<Folder><name>Gates &amp; water points</name>`+LMS.map(m=>`<Placemark><name>${esc(m.n)}</name><description>${esc(m.t)}</description><Point><coordinates>${m.ll[1]},${m.ll[0]},0</coordinates></Point></Placemark>`).join("")+`</Folder></Document></kml>`;
   const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([k],{type:"application/vnd.google-earth.kml+xml"}));a.download="Gunnadoo-Grain-paddocks.kml";document.body.appendChild(a);a.click();a.remove()};
 
+
+/* ---------- Damo: merge one paddock into another, across every app ----------
+   Moves grain loads and spray records to the paddock it's merged into, adds the hectares together,
+   tidies the Grain Tracker's paddock lists/crops/varieties/NGR settings, and joins the map boundaries.
+   Each moved load keeps mergedFrom (and each spray record mergedFrom[]) so it can be traced back. */
+function allPadNames(){const s=new Set();PADS.forEach(p=>s.add(p.name));(LP.paddocks||[]).forEach(n=>s.add(n));D.forEach(d=>d.paddock&&s.add(d.paddock));JOBS.forEach(j=>(j.paddocks||[]).forEach(n=>s.add(n)));
+  const seen=new Set();return [...s].filter(n=>{const k=norm(n);if(!k||seen.has(k))return false;seen.add(k);return true}).sort(collator.compare)}
+function mergePlan(from,to){const K=keyIndex(),f=norm(from);
+  return {loads:D.filter(d=>d.paddock&&norm(d.paddock)===f),jobs:JOBS.filter(j=>(j.paddocks||[]).some(n=>norm(n)===f)),fromPad:PADS.find(p=>p.id===K[f]),toPad:PADS.find(p=>p.id===K[norm(to)])}}
+function openMerge(){const names=allPadNames(),o=names.map(n=>`<option>${esc(n)}</option>`).join("");dialogOpen=true;
+  showMsg(`<h3>Merge paddocks</h3><div class="muted">Everything recorded against the first paddock moves to the second: grain loads, spray records, hectares, crops and the map boundary.</div>
+    <label>Merge this paddock</label><select id="mgFrom"><option value="">— choose —</option>${o}</select>
+    <label>into</label><select id="mgTo"><option value="">— choose —</option>${o}</select>
+    <div class="prev" id="mgPrev">Choose both paddocks.</div>
+    <div class="row"><button id="mgGo" disabled>Merge</button><button id="mgNo" style="background:#777">Cancel</button></div>`);
+  const upd=()=>{const f=$("#mgFrom").value,to=$("#mgTo").value,go=$("#mgGo");go.disabled=true;
+    if(!f||!to){$("#mgPrev").textContent="Choose both paddocks.";return}if(norm(f)===norm(to)){$("#mgPrev").textContent="Choose two different paddocks.";return}
+    const P=mergePlan(f,to),yrs=[...new Set(P.loads.map(d=>String(d.date||"").slice(0,4)))].sort().join(", ");
+    $("#mgPrev").innerHTML=`<b>${esc(f)}</b> → <b>${esc(to)}</b><br>${P.loads.length} grain load${P.loads.length===1?"":"s"}${yrs?` (${esc(yrs)})`:""} and ${P.jobs.length} spray record${P.jobs.length===1?"":"s"} will move.<br>`+
+      (P.fromPad&&P.toPad&&P.fromPad!==P.toPad?`Map: ${fmt(P.fromPad.ha)} ha joins ${esc(P.toPad.name)} → ${fmt(P.fromPad.ha+P.toPad.ha)} ha.`:P.fromPad?`Map: ${esc(f)} is already part of ${esc(P.fromPad.name)}.`:`Map: ${esc(f)} has no boundary of its own.`);go.disabled=false};
+  $("#mgFrom").onchange=upd;$("#mgTo").onchange=upd;$("#mgNo").onclick=closeDialog;
+  $("#mgGo").onclick=async()=>{const f=$("#mgFrom").value,to=$("#mgTo").value;if(!confirm(`Merge ${f} into ${to}? This changes records in the Grain Tracker, Spray Diary and the map.`))return;
+    $("#mgGo").disabled=true;$("#mgPrev").textContent="Merging…";
+    try{const n=await doMerge(f,to);$("#mgPrev").innerHTML=`✓ Done. ${n.loads} loads and ${n.jobs} spray records moved to <b>${esc(to)}</b>.`;$("#mgNo").textContent="Close"}
+    catch(e){$("#mgPrev").innerHTML=`<span style="color:#a3352b">Couldn't finish (${esc(e.code||e.message||e)}). Anything already moved stays moved; you can run it again.</span>`;$("#mgGo").disabled=false}}}
+async function doMerge(from,to){const P=mergePlan(from,to),f=norm(from);
+  const toFarm=(LP.pfarm||{})[to]||(P.toPad&&P.toPad.farm)||null;
+  for(const d of P.loads)await G.collection("deliveries").doc(d.id).update({paddock:to,mergedFrom:d.paddock,...(toFarm&&d.farm!==toFarm?{farm:toFarm}:{})});
+  for(const j of P.jobs){const ps=[...new Set((j.paddocks||[]).map(n=>norm(n)===f?to:n))],was=(j.paddocks||[]).filter(n=>norm(n)===f);
+    await SP.collection("jobs").doc(j.id).update({paddocks:ps,mergedFrom:[...new Set([...(j.mergedFrom||[]),...was])]})}
+  // Grain Tracker lists: paddock list, farm, crops and varieties by year
+  const lr=await G.doc("lists/main").get();if(lr.exists){const L=JSON.parse(JSON.stringify(lr.data()));const isF=n=>norm(n)===f;
+    L.paddocks=[...new Set([...(L.paddocks||[]).filter(n=>!isF(n)),to])];
+    if(L.pfarm){const k=Object.keys(L.pfarm).find(isF);if(k){if(!L.pfarm[to])L.pfarm[to]=L.pfarm[k];delete L.pfarm[k]}}
+    ["pcrops","pvar"].forEach(key=>Object.values(L[key]||{}).forEach(m=>Object.keys(m).filter(isF).forEach(k=>{if(!m[to])m[to]=m[k];delete m[k]})));
+    await G.doc("lists/main").set(L)}
+  // hectares add together; crop settings and NGR move across where the paddock has none of its own
+  const pa=await G.doc("settings/padarea").get();if(pa.exists&&pa.data().map){const m={...pa.data().map},k=Object.keys(m).find(n=>norm(n)===f);
+    if(k){const a=(Number(m[to])||0)+(Number(m[k])||0);m[to]=Math.round(a*100)/100;delete m[k];await G.doc("settings/padarea").set({...pa.data(),map:m})}}
+  const pc=await G.doc("settings/padcrops").get();if(pc.exists){const x=JSON.parse(JSON.stringify(pc.data()));let ch=false;
+    Object.values(x).forEach(m=>{if(!m||typeof m!=="object")return;Object.keys(m).filter(n=>norm(n)===f).forEach(k=>{if(!m[to])m[to]=m[k];delete m[k];ch=true})});if(ch)await G.doc("settings/padcrops").set(x)}
+  const pn=await G.doc("settings/padngr").get();if(pn.exists&&pn.data().map){const m={...pn.data().map},k=Object.keys(m).find(n=>norm(n)===f);if(k){if(!m[to])m[to]=m[k];delete m[k];await G.doc("settings/padngr").set({...pn.data(),map:m})}}
+  // map: join the boundary into the other paddock and remember the old name so old records still find it
+  if(P.toPad){const pads=JSON.parse(JSON.stringify(PADS)),tp=pads.find(p=>p.id===P.toPad.id),fp=P.fromPad&&P.fromPad.id!==tp.id?pads.find(p=>p.id===P.fromPad.id):null;
+    tp.aliases=[...new Set([...(tp.aliases||[]),from,...(fp?[fp.name,...(fp.aliases||[])]:[])])];
+    if(fp){const polys=g=>g.type==="Polygon"?[g.coordinates]:g.coordinates;tp.geometry={type:"MultiPolygon",coordinates:[...polys(tp.geometry),...polys(fp.geometry)]};tp.ha=Math.round((tp.ha+fp.ha)*100)/100}
+    const rest=pads.filter(p=>!fp||p.id!==fp.id).sort((a,b)=>b.ha-a.ha),cur=await MAPS.doc("data/main").get();
+    await MAPS.doc("data/main").set({...cur.data(),paddocks:JSON.stringify(rest),updated:today()})}
+  return {loads:P.loads.length,jobs:P.jobs.length}}
+
 /* ---------- seasons ---------- */
 function fillSeasons(){const now=today().slice(0,4),ys=new Set([now]);D.forEach(d=>d.date&&ys.add(String(d.date).slice(0,4)));Object.keys(PC).forEach(y=>ys.add(y));Object.keys(LP.pcrops||{}).forEach(y=>ys.add(y));
   const list=[...ys].filter(y=>/^\d{4}$/.test(y)).sort().reverse();if(!season)season=list.find(y=>y<=now&&D.some(d=>String(d.date||"").startsWith(y)))||now;
@@ -257,10 +314,12 @@ $("#seasonSel").onchange=e=>{season=e.target.value;if(PADS.length)draw()};
 
 /* ---------- start ---------- */
 me=await requireMember();admin=me.role==="admin";
+// Only Damo changes boundaries or merges paddocks (the database rules enforce the same); everyone else just looks.
+const MAP_EDITOR="damschneider@hotmail.com",editor=String(me.email||"").toLowerCase()===MAP_EDITOR;
 const MAPS=makeDb("maps_"),G=makeDb("grain_"),SP=makeDb("spray_");
 
-// Admin: load a boundary file straight from this page (same file works in Admin → Import / restore)
-if(admin){$("#btnImport").classList.remove("hide");$("#btnImport").onclick=()=>$("#impFile").click()}
+// Damo: load a boundary file straight from this page
+if(editor){$("#btnImport").classList.remove("hide");$("#btnImport").onclick=()=>$("#impFile").click();$("#btnMerge").classList.remove("hide");$("#btnMerge").onclick=openMerge}
 $("#impFile").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;
   try{const j=JSON.parse(await f.text()),rec=(j.maps_data||{}).main;if(!rec||!rec.paddocks)throw new Error("Not a paddock boundary file.");
     const n=JSON.parse(rec.paddocks).length;if(!confirm(`Replace the map with ${n} paddocks from ${f.name}?`))return;
@@ -271,14 +330,14 @@ let gotMap=false,ready=false;
 const redraw=()=>{if(!ready)return;fillSeasons();if(PADS.length)draw()};
 MAPS.doc("data/main").onSnapshot(s=>{
   if(!s.exists||!s.data().paddocks){PADS=[];LMS=[];$("#summary").textContent="No paddock boundaries loaded yet.";
-    showMsg(`<h3>No paddock boundaries yet</h3>${admin?`Tap <b>⬆ Boundaries</b> at the top and choose the paddock boundary file Claude gave you (or use Admin → Import / restore).`:`Ask Damo or Carissa to load the paddock boundaries.`}`);return}
+    showMsg(`<h3>No paddock boundaries yet</h3>${editor?`Tap <b>⬆ Boundaries</b> at the top and choose the paddock boundary file Claude gave you.`:`Ask Damo to load the paddock boundaries.`}`);return}
   try{PADS=JSON.parse(s.data().paddocks);LMS=JSON.parse(s.data().landmarks||"[]")}catch(e){showMsg("<h3>Boundary data is damaged</h3>Load the boundary file again.");return}
-  showMsg("");const first=!gotMap;gotMap=true;drawLandmarks();fillSeasons();draw(first)},
+  if(!dialogOpen)showMsg("");const first=!gotMap;gotMap=true;drawLandmarks();fillSeasons();draw(first)},
   e=>{showMsg(`<h3>Can't open the paddock map</h3>${e.code==="permission-denied"?"The database rules for maps haven't been published yet. Damo: paste the latest firestore.rules into Firebase (Firestore Database → Rules → Publish).":"Check your signal and try again."}`)});
 G.collection("deliveries").onSnapshot(s=>{D=s.docs.map(x=>({id:x.id,...x.data()}));redraw()},()=>{});
 G.doc("settings/padcrops").onSnapshot(s=>{PC=s.exists?(s.data()||{}):{};redraw()},()=>{});
 G.doc("lists/main").onSnapshot(s=>{LP=s.exists?(s.data()||{}):{};redraw()},()=>{});
-SP.collection("jobs").onSnapshot(s=>{JOBS=s.docs.map(x=>x.data());redraw()},()=>{});
+SP.collection("jobs").onSnapshot(s=>{JOBS=s.docs.map(x=>({id:x.id,...x.data()}));redraw()},()=>{});
 ready=true;
 </script>
 </body></html>

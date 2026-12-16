@@ -71,7 +71,7 @@ button:hover{background:#225955}
 <div id="msg" class="hide"></div>
 
 <script type="module">
-import {requireMember,makeDb} from "./core.js?v=202612160120";
+import {requireMember,makeDb} from "./core.js?v=202612160124";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmt=(n,d=2)=>Number(n).toLocaleString("en-AU",{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -305,8 +305,10 @@ async function doMerge(from,to){const P=mergePlan(from,to),f=norm(from);
     ["pcrops","pvar"].forEach(key=>Object.values(L[key]||{}).forEach(m=>Object.keys(m).filter(isF).forEach(k=>{if(!m[to])m[to]=m[k];delete m[k]})));
     await G.doc("lists/main").set(L)}
   // hectares add together; crop settings and NGR move across where the paddock has none of its own
-  const pa=await G.doc("settings/padarea").get();if(pa.exists&&pa.data().map){const m={...pa.data().map},k=Object.keys(m).find(n=>norm(n)===f);
-    if(k){const a=(Number(m[to])||0)+(Number(m[k])||0);m[to]=Math.round(a*100)/100;delete m[k];await G.doc("settings/padarea").set({...pa.data(),map:m})}}
+  // the other apps see the group as one paddock with the combined hectares (map hectares fill any gaps)
+  {const pa=await G.doc("settings/padarea").get(),base=pa.exists?pa.data():{},m={...(base.map||{})},k=Object.keys(m).find(n=>norm(n)===f),kt=Object.keys(m).find(n=>norm(n)===norm(to));
+    const fromHa=k!=null?Number(m[k])||0:(P.fromPad&&P.toPad&&P.fromPad!==P.toPad?P.fromPad.ha:0),toHa=kt!=null?Number(m[kt])||0:(P.toPad?P.toPad.ha:0);
+    if(fromHa||toHa){if(k!=null)delete m[k];if(kt!=null&&kt!==to)delete m[kt];m[to]=Math.round((fromHa+toHa)*100)/100;await G.doc("settings/padarea").set({...base,map:m})}}
   const pc=await G.doc("settings/padcrops").get();if(pc.exists){const x=JSON.parse(JSON.stringify(pc.data()));let ch=false;
     Object.values(x).forEach(m=>{if(!m||typeof m!=="object")return;Object.keys(m).filter(n=>norm(n)===f).forEach(k=>{if(!m[to])m[to]=m[k];delete m[k];ch=true})});if(ch)await G.doc("settings/padcrops").set(x)}
   const pn=await G.doc("settings/padngr").get();if(pn.exists&&pn.data().map){const m={...pn.data().map},k=Object.keys(m).find(n=>norm(n)===f);if(k){if(!m[to])m[to]=m[k];delete m[k];await G.doc("settings/padngr").set({...pn.data(),map:m})}}

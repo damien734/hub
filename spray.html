@@ -131,21 +131,18 @@ dialog .in{padding:16px;display:grid;gap:10px;max-height:85vh;overflow:auto}
    <div class="muted" id="scanMsg"></div>
    <div class="grid">
     <label>Water rate (L/ha)<input type="number" id="f_water" step="1" inputmode="decimal" placeholder="e.g. 80"></label>
-    <label>Tank size (L)<input type="number" id="f_tank" step="1" inputmode="decimal" placeholder="e.g. 4000"></label>
    </div>
    <div class="calc" id="calc"></div>
   </div>
 
   <div class="card">
-   <div class="sec"><span class="n">4</span>Sprayer &amp; set-up</div>
-   <div class="grid">
-    <label>Sprayer<input id="f_sprayer" list="sprayerList" placeholder="e.g. Goldacres boom"></label>
-    <label>Nozzle<input id="f_nozzle" list="nozzleList" placeholder="e.g. AIXR 110-02"></label>
-    <label>Droplet size<select id="f_drop"><option value="">—</option><option>Fine</option><option>Medium</option><option>Coarse</option><option>Very coarse</option><option>Extremely coarse</option><option>Ultra coarse</option></select></label>
-    <label>Pressure (bar)<input type="number" id="f_bar" step="0.1" inputmode="decimal"></label>
-    <label>Speed (km/h)<input type="number" id="f_speed" step="0.5" inputmode="decimal"></label>
-    <label>Boom height (cm)<input type="number" id="f_boom" step="1" inputmode="decimal"></label>
+   <div class="sec"><span class="n">4</span>Sprayer</div>
+   <label>Sprayer<select id="f_sprayer"></select></label>
+   <div class="muted" id="spSum" style="font-size:.88rem"></div>
+   <div class="hide" id="spFields">
+    <input id="f_tank"><input id="f_nozzle"><select id="f_drop"><option value="">—</option><option>Fine</option><option>Medium</option><option>Coarse</option><option>Very coarse</option><option>Extremely coarse</option><option>Ultra coarse</option></select><input id="f_bar"><input id="f_speed"><input id="f_boom">
    </div>
+  </div>
   </div>
 
   <div class="card">
@@ -223,18 +220,20 @@ dialog .in{padding:16px;display:grid;gap:10px;max-height:85vh;overflow:auto}
    <div class="grid"><label>Farm latitude<input type="number" id="s_lat" step="0.0001" inputmode="decimal"></label><label>Farm longitude<input type="number" id="s_lon" step="0.0001" inputmode="decimal"></label></div>
    <div class="row"><button type="button" id="s_geo" class="small">🔎 Find from the address</button><button type="button" id="s_gps" class="small">📍 Use where I am now</button><a id="s_map" class="small" target="_blank" rel="noopener" style="align-self:center"></a></div>
    <div class="muted" id="s_locMsg" style="font-size:.85rem">The weather uses this spot. Or in Google Maps, press and hold on the house, copy the numbers it shows (like -35.67, 147.04) and paste them into Latitude.</div>
-   <label>Sprayers (one per line)<textarea id="s_sprayers"></textarea></label>
-   <label>Nozzles you use (one per line)<textarea id="s_nozzles"></textarea></label>
+   <h2 style="margin-top:8px">Sprayers</h2>
+   <div class="muted" style="font-size:.85rem">Set each sprayer up once. On a spray record you just pick the sprayer and these go on the record by themselves.</div>
+   <div id="s_sp" style="display:grid;gap:10px"></div>
+   <button type="button" class="small" id="s_spAdd">＋ Add a sprayer</button>
    <button class="primary" id="s_save">Save setup</button>
   </div>
  </section>
 </div>
 
 <datalist id="cropList"><option>Wheat</option><option>Barley</option><option>Canola</option><option>Faba Beans</option><option>Lupins</option><option>Oats</option><option>Pasture</option></datalist>
-<datalist id="sprayerList"></datalist><datalist id="nozzleList"></datalist><datalist id="opList"></datalist>
+<datalist id="nozzleList"></datalist><datalist id="opList"></datalist>
 
 <script type="module">
-import {requireMember,makeDb,getScanner} from "./core.js?v=202612160954";
+import {requireMember,makeDb,getScanner} from "./core.js?v=202612161023";
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const num=v=>{if(v==null||v==="")return null;const n=Number(String(v).replace(/,/g,""));return isFinite(n)?n:null};
@@ -308,8 +307,8 @@ function prodRow(p={}){const nm=p.name||(PROD.get(p.productId)||{}).name||"";
    <div class="row"><button type="button" class="small" data-scan>📷 New chemical? Scan the label</button><button type="button" class="small danger" data-del>✕ Remove</button></div>
    <div class="lab hide"></div></div>`}
 function labelInfo(row){const id=row.dataset.pid,box=row.querySelector(".lab"),lb=LABEL.get(id),pr=PROD.get(id);
-  if(!lb&&!pr){box.classList.add("hide");return}box.classList.remove("hide");
-  box.innerHTML=[pr&&pr.type&&`<b>${esc(pr.type[0].toUpperCase()+pr.type.slice(1))}</b>${pr.active?" · "+esc(pr.active):""}`,lb&&lb.rates&&`<b>Rates:</b> ${esc(lb.rates)}`,lb&&lb.whp&&`<b>WHP:</b> ${esc(lb.whp)}`,lb&&lb.other&&`<b>Label notes:</b> ${esc(lb.other)}`,lb&&lb.labelUrl&&`<a href="${esc(lb.labelUrl)}" target="_blank" rel="noopener">Open the label ↗</a>`].filter(Boolean).join("<br>")}
+  if(!pr||!id||id==="__other"){box.classList.add("hide");return}box.classList.remove("hide");box.style.background="none";box.style.padding="0";
+  box.innerHTML=lb&&lb.labelUrl?`<a href="${esc(lb.labelUrl)}" target="_blank" rel="noopener">📄 Open the label ↗</a>`:`<a href="https://www.google.com/search?q=${encodeURIComponent((pr.name||"")+" label pdf")}" target="_blank" rel="noopener">📄 Find the label ↗</a>`}
 function suggest(row){const inp=row.querySelector('[data-k="search"]'),box=row.querySelector(".sugg"),q=inp.value.trim().toLowerCase();
   const list=[...PROD.entries()].filter(([,x])=>sprayable(x)).filter(([,x])=>!q||(x.name||"").toLowerCase().includes(q)||(x.active||"").toLowerCase().includes(q))
     .sort((a,b)=>{const an=(a[1].name||"").toLowerCase(),bn=(b[1].name||"").toLowerCase();return (bn.startsWith(q)-an.startsWith(q))||an.localeCompare(bn)}).slice(0,8);
@@ -421,14 +420,16 @@ function fillForm(j,copy){const v=(s,x)=>{$(s).value=x??""};
   v("#f_sit",j.situation||"Crop");v("#f_crop",j.crop);v("#f_stage",copy?"":j.stage);v("#f_target",j.target);
   $("#prods").innerHTML=(j.products||[]).map(prodRow).join("")||prodRow();$$("#prods .prod").forEach(labelInfo);
   ["#h_whp","#g_whp","#e_esi"].forEach(sel=>{if(copy)delete $(sel).dataset.typed;else $(sel).dataset.typed="1"});
-  v("#f_water",j.water);v("#f_tank",j.tank);v("#f_sprayer",j.sprayer);v("#f_nozzle",j.nozzle);v("#f_drop",j.droplet);v("#f_bar",j.pressure);v("#f_speed",j.speed);v("#f_boom",j.boom);
+  v("#f_water",j.water);delete $("#f_water").dataset.typed;v("#f_tank",j.tank);fillSprayerSel(j.sprayer||"");v("#f_nozzle",j.nozzle);v("#f_drop",j.droplet);v("#f_bar",j.pressure);v("#f_speed",j.speed);v("#f_boom",j.boom);
   const w=copy?{}:(j.wx||{});v("#w_ws",w.ws);v("#w_wd",w.wd);v("#w_wg",w.wg);v("#w_t",w.t);v("#w_rh",w.rh);$("#w_inv").checked=!!w.inv;v("#w_changes",w.changes);
   const h=j.whp||{};v("#h_whp",h.harvest);v("#g_whp",h.graze);v("#e_esi",h.esi);v("#r_entry",h.reentry);$("#f_neigh").checked=copy?false:!!j.neighbours;
-  v("#f_op",copy?me.name:j.operator);v("#f_cert",j.cert);v("#f_notes",copy?"":j.notes);padsChanged();showDT();whpCalc()}
+  showSp();v("#f_op",copy?me.name:j.operator);v("#f_cert",j.cert);v("#f_notes",copy?"":j.notes);padsChanged();showDT();whpCalc()}
 /* the sprayer set-up carries over from the last record (only into empty boxes) */
-function setupDefaults(){const last=[...JOBS].sort((a,b)=>(b.createdAt||0)-(a.createdAt||0))[0];if(!last||editId)return;
-  [["#f_sprayer","sprayer"],["#f_nozzle","nozzle"],["#f_drop","droplet"],["#f_bar","pressure"],["#f_speed","speed"],["#f_boom","boom"],["#f_water","water"],["#f_tank","tank"]].forEach(([sel,k])=>{if(!$(sel).value&&last[k]!=null&&last[k]!=="")$(sel).value=last[k]});
-  if(!$("#f_cert").value&&last.operator===me.name&&last.cert)$("#f_cert").value=last.cert;calc()}
+function setupDefaults(){const last=[...JOBS].sort((a,b)=>(b.createdAt||0)-(a.createdAt||0))[0];if(editId)return;
+  const sp=(last&&spOf(last.sprayer))||sprayers()[0];
+  if(sp){fillSprayerSel(sp.name);useSprayer(sp.name,false);if(!$("#f_water").value)$("#f_water").value=(last&&last.water)??sp.water??""}
+  else if(last){[["#f_nozzle","nozzle"],["#f_drop","droplet"],["#f_bar","pressure"],["#f_speed","speed"],["#f_boom","boom"],["#f_water","water"],["#f_tank","tank"]].forEach(([sel,k])=>{if(!$(sel).value&&last[k]!=null&&last[k]!=="")$(sel).value=last[k]});fillSprayerSel(last.sprayer||"")}
+  if(last&&!$("#f_cert").value&&last.operator===me.name&&last.cert)$("#f_cert").value=last.cert;calc()}
 function blank(){editId=null;$("#editNote").classList.add("hide");$("#cancelEdit").classList.add("hide");$("#save").textContent="💾 Save spray record";
   fillForm({date:today(),operator:me.name,situation:"Crop",products:[]},false);setupDefaults();
   ["#h_whp","#g_whp","#e_esi"].forEach(sel=>delete $(sel).dataset.typed);$("#whpNote").textContent="Filled in from the labels for the crop, using the longest of the chemicals in the mix. Change them if needed.";
@@ -506,8 +507,34 @@ function renderUse(){const ys=[...new Set(JOBS.map(j=>(j.date||"").slice(0,4)).f
     $("#useOut").innerHTML=`<div class="card tscroll"><table><tr><th>Chemical</th><th class="r">Total used</th><th class="r">Hectares</th>${isAdm?`<th class="r">Cost</th>`:""}</tr>${Object.entries(m).sort((a,b)=>a[0].localeCompare(b[0])).map(([k,x])=>`<tr><td><b>${esc(k.split("|")[0])}</b></td><td class="r num">${qu(x.q,k.split("|")[1])}</td><td class="r num">${fmt(x.ha,0)}</td>${isAdm?`<td class="r num">${x.cost!=null?money(x.cost):"—"}</td>`:""}</tr>`).join("")}</table></div>`}}
 ["#u_year","#u_by"].forEach(s=>$(s).addEventListener("change",renderUse));
 
+/* ---------- sprayers: set up once in Setup, picked from a list on the record ---------- */
+const SP_DEF={tank:6200};
+const sprayers=()=>Array.isArray(SET.sprayerList)&&SET.sprayerList.length?SET.sprayerList:(SET.sprayers||[]).map(n=>({name:n,...SP_DEF}));
+const spOf=n=>sprayers().find(x=>x.name===n);
+const spSummary=x=>[x.nozzle,x.droplet&&x.droplet+" droplets",x.pressure!=null&&x.pressure!==""&&x.pressure+" bar",x.speed!=null&&x.speed!==""&&x.speed+" km/h",x.boom!=null&&x.boom!==""&&"boom "+x.boom+" cm",x.tank&&fmt(x.tank,0)+" L tank"].filter(Boolean).join(" · ");
+function fillSprayerSel(keep){const sel=$("#f_sprayer"),cur=keep!=null?keep:sel.value,list=sprayers().map(x=>x.name);
+  sel.innerHTML=(list.length?"":`<option value="">${isAdm?"Add your sprayers in ⚙️ Setup":"No sprayers set up yet"}</option>`)+list.map(n=>`<option>${esc(n)}</option>`).join("")+(cur&&!list.includes(cur)?`<option>${esc(cur)}</option>`:"");
+  if(cur)sel.value=cur;showSp()}
+/* picking a sprayer puts its set-up on the record (the water rate too, unless you've typed one) */
+function useSprayer(n,water){const x=spOf(n);if(!x){showSp();return}
+  $("#f_tank").value=x.tank??"";$("#f_nozzle").value=x.nozzle||"";$("#f_drop").value=x.droplet||"";$("#f_bar").value=x.pressure??"";$("#f_speed").value=x.speed??"";$("#f_boom").value=x.boom??"";
+  if(water&&x.water!=null&&x.water!==""&&!$("#f_water").dataset.typed)$("#f_water").value=x.water;showSp();calc()}
+function showSp(){const x={nozzle:$("#f_nozzle").value,droplet:$("#f_drop").value,pressure:$("#f_bar").value,speed:$("#f_speed").value,boom:$("#f_boom").value,tank:num($("#f_tank").value)};
+  $("#spSum").textContent=spSummary(x)||($("#f_sprayer").value?"No set-up saved for this sprayer yet"+(isAdm?" – add it in ⚙️ Setup.":"."):"")}
+$("#f_sprayer").addEventListener("change",e=>useSprayer(e.target.value,true));
+$("#f_water").addEventListener("input",()=>$("#f_water").dataset.typed="1");
+function spRow(x={}){return `<div class="prod spr"><div class="grid"><label>Name<input data-s="name" value="${esc(x.name||"")}" placeholder="e.g. Goldacres Prairie Pro"></label>
+  <label>Tank (L)<input data-s="tank" type="number" inputmode="decimal" value="${esc(x.tank??6200)}"></label><label>Usual water rate (L/ha)<input data-s="water" type="number" inputmode="decimal" value="${esc(x.water??"")}"></label>
+  <label>Nozzle<input data-s="nozzle" list="nozzleList" value="${esc(x.nozzle||"")}" placeholder="e.g. AIXR 110-02"></label><label>Droplet size<select data-s="droplet"><option value=''>—</option><option>Fine</option><option>Medium</option><option>Coarse</option><option>Very coarse</option><option>Extremely coarse</option><option>Ultra coarse</option></select></label>
+  <label>Pressure (bar)<input data-s="pressure" type="number" step="0.1" inputmode="decimal" value="${esc(x.pressure??"")}"></label><label>Speed (km/h)<input data-s="speed" type="number" step="0.5" inputmode="decimal" value="${esc(x.speed??"")}"></label>
+  <label>Boom height (cm)<input data-s="boom" type="number" inputmode="decimal" value="${esc(x.boom??"")}"></label></div>
+  <div style="text-align:right"><button type="button" class="small danger" data-sdel>✕ Remove sprayer</button></div></div>`.replace(`value="${esc(x.droplet||"")}"`,"")}
+function readSp(){return $$("#s_sp .spr").map(r=>{const g=k=>r.querySelector(`[data-s="${k}"]`).value.trim();return {name:g("name"),tank:num(g("tank")),water:num(g("water")),nozzle:g("nozzle"),droplet:g("droplet"),pressure:num(g("pressure")),speed:num(g("speed")),boom:num(g("boom"))}}).filter(x=>x.name)}
+$("#s_spAdd").onclick=()=>{$("#s_sp").insertAdjacentHTML("beforeend",spRow());$("#s_sp .spr:last-child [data-s=name]").focus()};
+$("#s_sp").addEventListener("click",e=>{if(e.target.closest("[data-sdel]"))e.target.closest(".spr").remove()});
+
 /* ---------- setup ---------- */
-function fillSet(){setTimeout(mapLink,0);$("#s_prop").value=SET.property||"";$("#s_emp").value=SET.employer||"";$("#s_lat").value=SET.lat??"";$("#s_lon").value=SET.lon??"";$("#s_sprayers").value=(SET.sprayers||[]).join("\n");$("#s_nozzles").value=(SET.nozzles||[]).join("\n")}
+function fillSet(){setTimeout(mapLink,0);$("#s_prop").value=SET.property||"";$("#s_emp").value=SET.employer||"";$("#s_lat").value=SET.lat??"";$("#s_lon").value=SET.lon??"";const sl=sprayers();$("#s_sp").innerHTML=(sl.length?sl:[{}]).map(spRow).join("");$$("#s_sp .spr").forEach((r,i)=>{r.querySelector('[data-s="droplet"]').value=(sl[i]||{}).droplet||""})}
 const mapLink=()=>{const la=num($("#s_lat").value),lo=num($("#s_lon").value),a=$("#s_map");if(la!=null&&lo!=null){a.href=`https://www.google.com/maps?q=${la},${lo}`;a.textContent="Check on a map ↗"}else{a.removeAttribute("href");a.textContent=""}};
 /* pasting "-35.67, 147.04" into Latitude fills both */
 $("#s_lat").addEventListener("paste",e=>{const t=(e.clipboardData||window.clipboardData).getData("text"),m=t.match(/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/);if(m){e.preventDefault();$("#s_lat").value=(+m[1]).toFixed(4);$("#s_lon").value=(+m[2]).toFixed(4);mapLink()}});
@@ -520,10 +547,10 @@ $("#s_gps").onclick=async()=>{const m=$("#s_locMsg");m.textContent="Finding wher
   catch(e){m.textContent=geoErr(e)==="denied"?"The phone is blocking location for this site. "+IOS_LOC+" Or use 🔎 Find from the address.":"The phone couldn't find where it is. Try again outside, or use 🔎 Find from the address."}};
 $("#s_save").onclick=async()=>{const lines=s=>$(s).value.split("\n").map(x=>x.trim()).filter(Boolean);
   if((num($("#s_lat").value)==null||num($("#s_lon").value)==null)&&$("#s_prop").value.trim()){const t=await findTown($("#s_prop").value);if(t){$("#s_lat").value=t.lat;$("#s_lon").value=t.lon;mapLink();$("#s_locMsg").textContent=`✓ Farm location set from the address (${t.name}).`}}
-  try{await db.doc("settings/main").set({property:$("#s_prop").value.trim(),employer:$("#s_emp").value.trim(),lat:num($("#s_lat").value),lon:num($("#s_lon").value),sprayers:lines("#s_sprayers"),nozzles:lines("#s_nozzles")});toast("✓ Setup saved")}
+  try{await db.doc("settings/main").set({property:$("#s_prop").value.trim(),employer:$("#s_emp").value.trim(),lat:num($("#s_lat").value),lon:num($("#s_lon").value),sprayers:readSp().map(x=>x.name),sprayerList:readSp()});toast("✓ Setup saved")}
   catch(e){toast("Couldn't save setup",true)}};
-function fillLists(){$("#sprayerList").innerHTML=[...new Set([...(SET.sprayers||[]),...JOBS.map(j=>j.sprayer)].filter(Boolean))].map(x=>`<option>${esc(x)}</option>`).join("");
-  $("#nozzleList").innerHTML=[...new Set([...(SET.nozzles||[]),...JOBS.map(j=>j.nozzle)].filter(Boolean))].map(x=>`<option>${esc(x)}</option>`).join("");
+function fillLists(){fillSprayerSel();
+  $("#nozzleList").innerHTML=[...new Set([...(SET.nozzles||[]),...sprayers().map(x=>x.nozzle),...JOBS.map(j=>j.nozzle)].filter(Boolean))].map(x=>`<option>${esc(x)}</option>`).join("");
   $("#opList").innerHTML=[...new Set([me.name,...JOBS.map(j=>j.operator)].filter(Boolean))].map(x=>`<option>${esc(x)}</option>`).join("")}
 
 /* ---------- PDF / CSV ---------- */
@@ -638,7 +665,7 @@ function applySaid(r){const set=(sel,v)=>{if(v!=null&&v!=="")$(sel).value=v};
     const hit=[...PROD.entries()].find(([,x])=>(x.name||"").toLowerCase()===q)||[...PROD.entries()].find(([,x])=>(x.name||"").toLowerCase().includes(q)||q.includes((x.name||"").toLowerCase()));
     if(hit)pick(row,hit[0]);else{row.querySelector('[data-k="search"]').value=p.name||"";row.dataset.pid="__other"}
     if(p.rate!=null)row.querySelector('[data-k="rate"]').value=p.rate;if(p.unit)row.querySelector('[data-k="unit"]').value=p.unit;if(p.batch)row.querySelector('[data-k="batch"]').value=p.batch});autoWhp()}
-  set("#f_water",r.water);set("#f_tank",r.tank);set("#f_sprayer",r.sprayer);set("#f_nozzle",r.nozzle);if(r.droplet)$("#f_drop").value=r.droplet;set("#f_bar",r.pressure);set("#f_speed",r.speed);set("#f_boom",r.boom);
+  set("#f_water",r.water);if(r.water)$("#f_water").dataset.typed="1";if(r.sprayer){const hit=sprayers().find(x=>x.name.toLowerCase().includes(String(r.sprayer).toLowerCase())||String(r.sprayer).toLowerCase().includes(x.name.toLowerCase()));if(hit){fillSprayerSel(hit.name);useSprayer(hit.name,!r.water)}}set("#f_nozzle",r.nozzle);if(r.droplet)$("#f_drop").value=r.droplet;set("#f_bar",r.pressure);set("#f_speed",r.speed);set("#f_boom",r.boom);
   set("#w_ws",r.wind_kmh);if(r.wind_from)$("#w_wd").value=String(r.wind_from).toUpperCase();set("#w_wg",r.gusts);set("#w_t",r.temp);set("#w_rh",r.humidity);if(r.inversion!=null)$("#w_inv").checked=!!r.inversion;set("#w_changes",r.changes);
   set("#f_op",r.operator);if(r.notes)$("#f_notes").value=[$("#f_notes").value,r.notes].filter(Boolean).join("\n");calc();showDT()}
 
@@ -646,7 +673,7 @@ function applySaid(r){const set=(sel,v)=>{if(v!=null&&v!=="")$(sel).value=v};
 const rerender=()=>{renderPads();fillLists();renderWhp();if(!$("#t-list").classList.contains("hide"))renderList();if(!$("#t-use").classList.contains("hide"))renderUse()};
 let gotJobs=false;
 db.collection("jobs").onSnapshot(s=>{JOBS=s.docs.map(d=>({id:d.id,...d.data()}));if(!gotJobs){gotJobs=true;if(canWork&&!editId)setupDefaults()}rerender()},e=>console.warn(e));
-db.doc("settings/main").onSnapshot(s=>{SET=s.exists?(s.data()||{}):{};fillLists();if(!gotSet){gotSet=true;if(wantWx)runWx()}},()=>{gotSet=true;if(wantWx)runWx()});
+db.doc("settings/main").onSnapshot(s=>{SET=s.exists?(s.data()||{}):{};fillLists();if(!gotSet){gotSet=true;if(canWork&&!editId&&gotJobs)setupDefaults();if(wantWx)runWx()}},()=>{gotSet=true;if(wantWx)runWx()});
 G.doc("lists/main").onSnapshot(s=>{L=s.exists?(s.data()||{}):{};rerender()},()=>{});
 G.doc("settings/padarea").onSnapshot(s=>{PA=s.exists&&s.data().map?s.data().map:{};rerender()},()=>{});
 G.doc("settings/padcrops").onSnapshot(s=>{PC=s.exists?(s.data()||{}):{}},()=>{});

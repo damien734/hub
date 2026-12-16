@@ -233,7 +233,7 @@ dialog .in{padding:16px;display:grid;gap:10px;max-height:85vh;overflow:auto}
 <datalist id="nozzleList"></datalist><datalist id="opList"></datalist>
 
 <script type="module">
-import {requireMember,makeDb,getScanner} from "./core.js?v=202612161023";
+import {requireMember,makeDb,getScanner} from "./core.js?v=202612161056";
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const num=v=>{if(v==null||v==="")return null;const n=Number(String(v).replace(/,/g,""));return isFinite(n)?n:null};
@@ -293,7 +293,7 @@ $("#f_date").addEventListener("change",()=>{setCrop();whpCalc()});
 const unitOf=id=>(PROD.get(id)||{}).unit||"L";
 const SPRAY_TYPES=["herbicide","fungicide","insecticide","adjuvant","tank cleaner"];
 /* rates are per hectare, or per 100 L of water for wetters, adjuvants and tank cleaners */
-const UNITS=[["L","L/ha"],["mL","mL/ha"],["kg","kg/ha"],["g","g/ha"],["mL/100L","mL per 100 L water"],["L/100L","L per 100 L water"]];
+const UNITS=[["L","L/ha"],["mL","mL/ha"],["kg","kg/ha"],["g","g/ha"],["mL/100L","mL per 100 L water"],["L/100L","L per 100 L water"],["kg/100L","kg per 100 L water"]];
 const per100=u=>/\/100L$/.test(u||"");
 const haRate=(p,water)=>per100(p.unit)?{r:p.rate!=null&&water?p.rate*water/100:null,u:p.unit.split("/")[0]}:{r:p.rate,u:p.unit};
 const rateLbl=p=>`${fmt(p.rate,2)} ${per100(p.unit)?esc(p.unit.replace("/100L"," per 100 L")):esc(p.unit)+"/ha"}`;
@@ -316,7 +316,7 @@ function suggest(row){const inp=row.querySelector('[data-k="search"]'),box=row.q
     +(q?`<button type="button" data-pick="__other">Use “${esc(inp.value.trim())}” (not in the list)<small>Or tap 📷 to scan its label and add it</small></button>`:"");
   box.classList.toggle("hide",!box.innerHTML)}
 function pick(row,id){const inp=row.querySelector('[data-k="search"]');row.dataset.pid=id;row.querySelector(".sugg").classList.add("hide");
-  if(id!=="__other"){const x=PROD.get(id)||{};inp.value=x.name||"";const lu=lastUse(id),ty=String(x.type||"").toLowerCase();row.querySelector('[data-k="unit"]').value=lu?lu.unit:(ty==="adjuvant"||ty==="tank cleaner")&&!/^(kg|g)$/.test(unitOf(id))?(unitOf(id)==="L"?"mL/100L":unitOf(id)+"/100L"):unitOf(id);
+  if(id!=="__other"){const x=PROD.get(id)||{};inp.value=x.name||"";const lu=lastUse(id),ty=String(x.type||"").toLowerCase();row.querySelector('[data-k="unit"]').value=lu?lu.unit:(ty==="adjuvant"||ty==="tank cleaner")?({L:"mL/100L",kg:"kg/100L"}[unitOf(id)]||unitOf(id)):unitOf(id);
     const r=row.querySelector('[data-k="rate"]');if(lu&&lu.rate!=null){r.value=lu.rate;r.dataset.auto="1"}}
   labelInfo(row);calc();autoWhp()}
 $("#addProd").onclick=()=>{$("#prods").insertAdjacentHTML("beforeend",prodRow());calc();$("#prods .prod:last-child [data-k=search]").focus()};
@@ -645,7 +645,7 @@ $("#sayGo").onclick=async()=>{const txt=$("#say").value.trim(),m=$("#sayMsg");if
     const prods=[...PROD.values()].filter(sprayable).map(x=>x.name);
     const r=await sc.json(`A farmer is describing a crop spraying job in Australia. Today is ${today()} (${new Date().toLocaleDateString("en-AU",{weekday:"long"})}). Turn it into JSON only:
 {"date":"YYYY-MM-DD or null","time":"HH:MM 24-hour time they sprayed, or null (e.g. 'this morning about 7' = 07:00)","paddocks":["names"],"situation":"Crop|Fallow|Pasture|Fence line / non-crop|Pre-sowing knockdown|Other or null","stage":"crop stage or null","target":"weeds/pests or null",
-"products":[{"name":"product name, matched to the farm's list where possible","rate":number,"unit":"L|mL|kg|g per hectare, or mL/100L|L/100L when they say per 100 litres","batch":"or null"}],"water":L/ha or null,"tank":L or null,"area_ha":number or null,
+"products":[{"name":"product name, matched to the farm's list where possible","rate":number,"unit":"L|mL|kg|g per hectare, or mL/100L|L/100L|kg/100L when they say per 100 litres","batch":"or null"}],"water":L/ha or null,"tank":L or null,"area_ha":number or null,
 "sprayer":null,"nozzle":null,"droplet":"Fine|Medium|Coarse|Very coarse|Extremely coarse|Ultra coarse or null","pressure":bar or null,"speed":km/h or null,"boom":cm or null,
 "wind_kmh":null,"wind_from":"compass point like NW or null","gusts":null,"temp":null,"humidity":null,"inversion":true/false/null,"changes":"weather changes or null","operator":"or null","notes":"anything else or null"}
 "Mils" = mL. "litres" = L. Rates are per hectare unless they say otherwise. Only fill what they actually said.

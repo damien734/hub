@@ -62,7 +62,7 @@ button:hover{background:#225955}
     <button id="btnAll" title="Zoom to all farms">All farms</button>
     <button id="btnKml" title="Download for Google Earth">Google Earth file</button>
     <button id="btnImport" class="hide" title="Load a new boundary file">⬆ Boundaries</button>
-    <button id="btnMerge" class="hide" title="Merge one paddock into another">🔀 Merge paddocks</button>
+    <button id="btnMerge" class="hide" title="Treat one paddock as part of another">🔗 Treat as one</button>
     <input type="file" id="impFile" accept=".json,application/json" class="hide">
   </div>
   <div id="summary">Loading…</div>
@@ -71,7 +71,7 @@ button:hover{background:#225955}
 <div id="msg" class="hide"></div>
 
 <script type="module">
-import {requireMember,makeDb} from "./core.js?v=202612160102";
+import {requireMember,makeDb} from "./core.js?v=202612160120";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmt=(n,d=2)=>Number(n).toLocaleString("en-AU",{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -111,6 +111,8 @@ const byId={};
 /* ---------- live crop, tonnes and withholding for a season ---------- */
 // key -> paddock id, so loads, crop settings and spray records find their paddock on the map
 function keyIndex(){const k={};PADS.forEach(p=>[p.name,...(p.aliases||[])].forEach(n=>k[norm(n)]=p.id));return k}
+const rootOf=id=>{let p=PADS.find(x=>x.id===id),n=0;while(p&&p.linkedTo&&n++<5){const q=PADS.find(x=>x.id===p.linkedTo);if(!q)break;p=q}return p?p.id:id};
+const groupOf=id=>{const r=rootOf(id);return PADS.filter(p=>rootOf(p.id)===r)};
 function seasonInfo(){
   const K=keyIndex(),info={},unmatched=new Set();
   const get=id=>info[id]=info[id]||{crops:{},t:0,loads:0,vars:new Set(),set:""};
@@ -125,7 +127,15 @@ function seasonInfo(){
   const t=today(),whp={};
   JOBS.forEach(j=>{const w=j.whp||{};[["graze","No grazing"],["harvest","No harvest"]].forEach(([k,l])=>{if(!w[k]||!j.date)return;const until=addDays(j.date,+w[k]);if(until<=t)return;
     (j.paddocks||[]).forEach(n=>{const id=K[norm(n)];if(!id)return;const a=whp[id]=whp[id]||{};if(!a[l]||a[l]<until)a[l]=until})})});
-  return {info,whp,unmatched:[...unmatched]};
+  // Treatment groups: a paddock "linkedTo" another (e.g. W8 → W9) is cropped, sprayed and harvested with it,
+  // but keeps its own boundary and hectares for grazing. Every member shows the whole group's crop, yield and withholding.
+  const ginfo={},gwhp={};
+  PADS.forEach(p=>{const r=rootOf(p.id),x=info[p.id],g=ginfo[r]=ginfo[r]||{crops:{},t:0,loads:0,vars:new Set(),set:""};
+    if(x){g.t+=x.t;g.loads+=x.loads;Object.entries(x.crops).forEach(([c,v])=>g.crops[c]=(g.crops[c]||0)+v);x.vars.forEach(v=>g.vars.add(v));if(x.set&&(!g.set||p.id===r))g.set=x.set}
+    const w=whp[p.id];if(w){const a=gwhp[r]=gwhp[r]||{};Object.entries(w).forEach(([l,u])=>{if(!a[l]||a[l]<u)a[l]=u})}});
+  Object.values(ginfo).forEach(g=>{g.crop=g.set||Object.keys(g.crops).sort((a,b)=>g.crops[b]-g.crops[a])[0]||""});
+  const outI={},outW={};PADS.forEach(p=>{const r=rootOf(p.id);if(ginfo[r]&&(ginfo[r].loads||ginfo[r].set))outI[p.id]=ginfo[r];if(gwhp[r])outW[p.id]=gwhp[r]});
+  return {info:outI,whp:outW,unmatched:[...unmatched]};
 }
 
 /* ---------- draw ---------- */
@@ -156,8 +166,10 @@ function draw(first){
 
 function popupHtml(p){
   const x=SI.info[p.id],w=SI.whp[p.id],[lat,lng]=p.lab,crop=cropOf(p.id);
+  const grp=groupOf(p.id),gha=grp.reduce((s,q)=>s+q.ha,0);
   let h=`<div class="pop"><h3>${esc(p.name)}</h3><div class="meta">${esc(p.farm)} · ${fmt(p.ha)} ha<br><b>${season}: ${esc(crop)}</b>`;
-  if(x&&x.loads){h+=`${x.vars.size?`<br>Variety: ${[...x.vars].map(esc).join(", ")}`:""}<br>Harvested: ${fmt(x.t)} t (${x.loads} load${x.loads>1?"s":""})<br>Yield: <b>${fmt(x.t/p.ha)} t/ha</b>`;
+  if(grp.length>1)h+=`<br>🔗 Treated as one with ${grp.filter(q=>q.id!==p.id).map(q=>esc(q.name)).join(", ")} (${fmt(gha)} ha together)`;
+  if(x&&x.loads){h+=`${x.vars.size?`<br>Variety: ${[...x.vars].map(esc).join(", ")}`:""}<br>Harvested${grp.length>1?" (whole group)":""}: ${fmt(x.t)} t (${x.loads} load${x.loads>1?"s":""})<br>Yield: <b>${fmt(x.t/gha)} t/ha</b>`;
     const other=Object.keys(x.crops).filter(c=>c!==crop);if(other.length)h+=`<br><span class="warn">Also loads of ${other.map(esc).join(", ")} – check</span>`}
   if(w)h+=Object.entries(w).map(([l,u])=>`<br><span class="warn">⚠ ${l} until ${dshort(u)}</span>`).join("");
   return h+`</div><a href="${gmapsLink(lat,lng)}" target="_blank" rel="noopener">Open in Google Maps</a><a href="${gdirLink(lat,lng)}" target="_blank" rel="noopener">Directions</a></div>`;
@@ -257,29 +269,29 @@ $("#btnKml").onclick=()=>{
   const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([k],{type:"application/vnd.google-earth.kml+xml"}));a.download="Gunnadoo-Grain-paddocks.kml";document.body.appendChild(a);a.click();a.remove()};
 
 
-/* ---------- Damo: merge one paddock into another, across every app ----------
-   Moves grain loads and spray records to the paddock it's merged into, adds the hectares together,
-   tidies the Grain Tracker's paddock lists/crops/varieties/NGR settings, and joins the map boundaries.
+/* ---------- Damo: treat one paddock as part of another, across every app ----------
+   Moves grain loads and spray records to the other paddock, adds the hectares together in the Grain Tracker,
+   tidies its paddock lists/crops/varieties/NGR settings, and links the two on the map (linkedTo), keeping both boundaries.
    Each moved load keeps mergedFrom (and each spray record mergedFrom[]) so it can be traced back. */
 function allPadNames(){const s=new Set();PADS.forEach(p=>s.add(p.name));(LP.paddocks||[]).forEach(n=>s.add(n));D.forEach(d=>d.paddock&&s.add(d.paddock));JOBS.forEach(j=>(j.paddocks||[]).forEach(n=>s.add(n)));
   const seen=new Set();return [...s].filter(n=>{const k=norm(n);if(!k||seen.has(k))return false;seen.add(k);return true}).sort(collator.compare)}
 function mergePlan(from,to){const K=keyIndex(),f=norm(from);
   return {loads:D.filter(d=>d.paddock&&norm(d.paddock)===f),jobs:JOBS.filter(j=>(j.paddocks||[]).some(n=>norm(n)===f)),fromPad:PADS.find(p=>p.id===K[f]),toPad:PADS.find(p=>p.id===K[norm(to)])}}
 function openMerge(){const names=allPadNames(),o=names.map(n=>`<option>${esc(n)}</option>`).join("");dialogOpen=true;
-  showMsg(`<h3>Merge paddocks</h3><div class="muted">Everything recorded against the first paddock moves to the second: grain loads, spray records, hectares, crops and the map boundary.</div>
-    <label>Merge this paddock</label><select id="mgFrom"><option value="">— choose —</option>${o}</select>
-    <label>into</label><select id="mgTo"><option value="">— choose —</option>${o}</select>
+  showMsg(`<h3>Treat paddocks as one</h3><div class="muted">For paddocks cropped and sprayed together. Grain loads, spray records, crop settings and hectares in the Grain Tracker and Spray Diary move to the second paddock. On the map both keep their own boundary and area (so either can still be grazed on its own) and are shown as one group.</div>
+    <label>This paddock</label><select id="mgFrom"><option value="">— choose —</option>${o}</select>
+    <label>is treated as part of</label><select id="mgTo"><option value="">— choose —</option>${o}</select>
     <div class="prev" id="mgPrev">Choose both paddocks.</div>
-    <div class="row"><button id="mgGo" disabled>Merge</button><button id="mgNo" style="background:#777">Cancel</button></div>`);
+    <div class="row"><button id="mgGo" disabled>Link them</button><button id="mgNo" style="background:#777">Cancel</button></div>`);
   const upd=()=>{const f=$("#mgFrom").value,to=$("#mgTo").value,go=$("#mgGo");go.disabled=true;
     if(!f||!to){$("#mgPrev").textContent="Choose both paddocks.";return}if(norm(f)===norm(to)){$("#mgPrev").textContent="Choose two different paddocks.";return}
     const P=mergePlan(f,to),yrs=[...new Set(P.loads.map(d=>String(d.date||"").slice(0,4)))].sort().join(", ");
     $("#mgPrev").innerHTML=`<b>${esc(f)}</b> → <b>${esc(to)}</b><br>${P.loads.length} grain load${P.loads.length===1?"":"s"}${yrs?` (${esc(yrs)})`:""} and ${P.jobs.length} spray record${P.jobs.length===1?"":"s"} will move.<br>`+
-      (P.fromPad&&P.toPad&&P.fromPad!==P.toPad?`Map: ${fmt(P.fromPad.ha)} ha joins ${esc(P.toPad.name)} → ${fmt(P.fromPad.ha+P.toPad.ha)} ha.`:P.fromPad?`Map: ${esc(f)} is already part of ${esc(P.fromPad.name)}.`:`Map: ${esc(f)} has no boundary of its own.`);go.disabled=false};
+      (P.fromPad&&P.toPad&&P.fromPad!==P.toPad?`Map: both keep their boundaries (${fmt(P.fromPad.ha)} + ${fmt(P.toPad.ha)} ha), linked as one group of ${fmt(P.fromPad.ha+P.toPad.ha)} ha.`:P.fromPad?`Map: ${esc(f)} is already part of ${esc(P.fromPad.name)}.`:`Map: ${esc(f)} has no boundary of its own.`);go.disabled=false};
   $("#mgFrom").onchange=upd;$("#mgTo").onchange=upd;$("#mgNo").onclick=closeDialog;
-  $("#mgGo").onclick=async()=>{const f=$("#mgFrom").value,to=$("#mgTo").value;if(!confirm(`Merge ${f} into ${to}? This changes records in the Grain Tracker, Spray Diary and the map.`))return;
-    $("#mgGo").disabled=true;$("#mgPrev").textContent="Merging…";
-    try{const n=await doMerge(f,to);$("#mgPrev").innerHTML=`✓ Done. ${n.loads} loads and ${n.jobs} spray records moved to <b>${esc(to)}</b>.`;$("#mgNo").textContent="Close"}
+  $("#mgGo").onclick=async()=>{const f=$("#mgFrom").value,to=$("#mgTo").value;if(!confirm(`Treat ${f} as part of ${to}? Its loads and spray records move to ${to} in the Grain Tracker and Spray Diary.`))return;
+    $("#mgGo").disabled=true;$("#mgPrev").textContent="Working…";
+    try{const n=await doMerge(f,to);$("#mgPrev").innerHTML=`✓ Done. ${esc(f)} is now treated with <b>${esc(to)}</b>: ${n.loads} loads and ${n.jobs} spray records moved.`;$("#mgNo").textContent="Close"}
     catch(e){$("#mgPrev").innerHTML=`<span style="color:#a3352b">Couldn't finish (${esc(e.code||e.message||e)}). Anything already moved stays moved; you can run it again.</span>`;$("#mgGo").disabled=false}}}
 async function doMerge(from,to){const P=mergePlan(from,to),f=norm(from);
   const toFarm=(LP.pfarm||{})[to]||(P.toPad&&P.toPad.farm)||null;
@@ -298,12 +310,10 @@ async function doMerge(from,to){const P=mergePlan(from,to),f=norm(from);
   const pc=await G.doc("settings/padcrops").get();if(pc.exists){const x=JSON.parse(JSON.stringify(pc.data()));let ch=false;
     Object.values(x).forEach(m=>{if(!m||typeof m!=="object")return;Object.keys(m).filter(n=>norm(n)===f).forEach(k=>{if(!m[to])m[to]=m[k];delete m[k];ch=true})});if(ch)await G.doc("settings/padcrops").set(x)}
   const pn=await G.doc("settings/padngr").get();if(pn.exists&&pn.data().map){const m={...pn.data().map},k=Object.keys(m).find(n=>norm(n)===f);if(k){if(!m[to])m[to]=m[k];delete m[k];await G.doc("settings/padngr").set({...pn.data(),map:m})}}
-  // map: join the boundary into the other paddock and remember the old name so old records still find it
+  // map: both paddocks keep their own boundary and hectares (for grazing); the first is linked to the second for treatments
   if(P.toPad){const pads=JSON.parse(JSON.stringify(PADS)),tp=pads.find(p=>p.id===P.toPad.id),fp=P.fromPad&&P.fromPad.id!==tp.id?pads.find(p=>p.id===P.fromPad.id):null;
-    tp.aliases=[...new Set([...(tp.aliases||[]),from,...(fp?[fp.name,...(fp.aliases||[])]:[])])];
-    if(fp){const polys=g=>g.type==="Polygon"?[g.coordinates]:g.coordinates;tp.geometry={type:"MultiPolygon",coordinates:[...polys(tp.geometry),...polys(fp.geometry)]};tp.ha=Math.round((tp.ha+fp.ha)*100)/100}
-    const rest=pads.filter(p=>!fp||p.id!==fp.id).sort((a,b)=>b.ha-a.ha),cur=await MAPS.doc("data/main").get();
-    await MAPS.doc("data/main").set({...cur.data(),paddocks:JSON.stringify(rest),updated:today()})}
+    if(fp){fp.linkedTo=tp.id;if(tp.linkedTo===fp.id)delete tp.linkedTo}else tp.aliases=[...new Set([...(tp.aliases||[]),from])];
+    const cur=await MAPS.doc("data/main").get();await MAPS.doc("data/main").set({...cur.data(),paddocks:JSON.stringify(pads),updated:today()})}
   return {loads:P.loads.length,jobs:P.jobs.length}}
 
 /* ---------- seasons ---------- */

@@ -81,6 +81,6 @@ Ask Claude for a change. Claude gives you updated files, and you upload them to 
 
 ## Known limits of this first version
 
-- **Paddock maps** reads its boundaries from Firebase (`maps_data`), not from this public code. Only Damo can load or change them: he taps **⬆ Boundaries** on the map page and picks the boundary file Claude provides. **🔀 Merge paddocks** (also Damo only) moves one paddock's grain loads, spray records, hectares, crop settings and boundary into another. Keep that file off GitHub.
+- **Paddock maps** reads its boundaries from Firebase (`maps_data`), not from this public code. Only Damo can load or change them: he taps **⬆ Boundaries** on the map page and picks the boundary file Claude provides. **🔗 Treat as one** (also Damo only) moves one paddock's grain loads, spray records, hectares and crop settings into another, while both keep their own boundary on the map (e.g. W8 is treated with W9 but can still be grazed on its own). Keep that file off GitHub.
 - **Grain Tracker** and **Chemical Costs** are linked tiles that still live in Claude, so they only open for people signed in to Claude with access. The next step is to move them into this site with their data in Firebase. Then they get the same logins, and staff can have a no-pricing view.
 - **Not yet tested against a live Firebase project.** Report anything that doesn't work as expected.

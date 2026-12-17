@@ -155,16 +155,20 @@ a.btnlink:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
     <div class="banner">Label facts below were copied from each label on the date shown and can be misread or go out of date. Always open the label and check it before you mix or spray.</div>
     <div class="toolbar">
       <div class="grow"><input id="lq" type="search" placeholder="Search product, active, crop or APVMA number" aria-label="Search labels"></div>
+      <button class="primary" id="btnLabelScan" type="button">📷 Scan a label</button>
+      <input type="file" id="labelCam" accept="image/*" capture="environment" hidden>
       <div style="flex:0 1 200px"><select id="lfilter" aria-label="Show">
         <option value="all">All products</option>
         <option value="bought">Bought only</option>
         <option value="missing">No label found</option>
       </select></div>
     </div>
+    <div id="labelMsg" class="banner" hidden></div>
     <div id="labelList" style="display:grid;gap:10px"><div class="empty">Loading labels…</div></div>
   </div>
 
   <div id="viewCosts" style="display:grid;gap:18px">
+    <div id="priceNeed" hidden></div>
   <section class="strip" aria-label="Summary">
     <div><div class="eyebrow">Total spend, ex GST</div><div class="v" id="sTotal">–</div></div>
     <div><div class="eyebrow">Products bought</div><div class="v" id="sProducts">–</div></div>
@@ -207,7 +211,8 @@ a.btnlink:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 <input type="file" id="fileIn" accept="image/*" multiple hidden>
 
 <script type="module">
-import {requireMember,makeDb,downloads as dlHelper,getScanner} from "./core.js?v=202612161100";
+import {requireMember,makeDb,downloads as dlHelper,getScanner} from "./core.js?v=202612170125";
+import {scanChemLabel,showLabelPhoto} from "./chemlabel.js?v=202612170125";
 (async () => {
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -284,6 +289,7 @@ function render(){
       <div class="c-avg r num muted">${money(avg)}/${esc(p.unit)}</div>
     </div>`;}).join("") : `<div class="empty">Nothing matches “${esc(state.q)}”.</div>`;
 
+  renderPriceNeed();
   const nb=[...products.values()].filter(p=>!purchases.some(x=>x.productId===p.id)).sort((a,b)=>a.name.localeCompare(b.name));
   $("#nbWrap").hidden=!nb.length;
   $("#nbSum").textContent=`On the spray list, not bought (${nb.length})`;
@@ -596,6 +602,13 @@ $("#tabCosts").onclick=()=>showTab("costs"); $("#tabLabels").onclick=()=>showTab
 $("#lq").addEventListener("input",e=>{lstate.q=e.target.value;renderLabels();});
 $("#lfilter").addEventListener("change",e=>{lstate.filter=e.target.value;renderLabels();});
 const safeUrl=u=>/^https:\/\//i.test(u||"")?u:"";
+/* chemicals that need a price: added from a label photo, or used in the Spray Diary, with no purchase yet */
+let sprayUsed=new Set();
+function renderPriceNeed(){const box=$("#priceNeed");if(!box)return;if(!isAdm){box.hidden=true;return}
+  const need=[...products.values()].filter(p=>!purchases.some(x=>x.productId===p.id)&&(p.addedFrom||sprayUsed.has(p.id))).sort((a,b)=>a.name.localeCompare(b.name));
+  box.hidden=!need.length;if(!need.length)return;
+  box.innerHTML=`<div class="banner" style="border-left:6px solid #e09b1a"><b>💲 ${need.length} chemical${need.length>1?"s need":" needs"} a price.</b> ${need.length>1?"They were":"It was"} added from a label photo or used in the Spray Diary, but nothing's been bought here yet. Tap one to add the purchase when you have the invoice (or scan the invoice).
+    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">${need.map(p=>`<button type="button" class="row" data-id="${esc(p.id)}" style="display:inline-block;padding:6px 10px;border:1px solid var(--line,#ccc);border-radius:16px;width:auto">${esc(p.name)}${p.addedFrom?" · new":""}</button>`).join("")}</div></div>`}
 function renderLabels(){
   if($("#viewLabels").hidden||!gotP||!gotL) return;
   const bought=new Set(isAdm?purchases.map(p=>p.productId):[...products.keys()]);
@@ -614,10 +627,10 @@ function renderLabels(){
     return `<div class="lab">
       <div class="lab-top"><div><h3>${esc(p.name)}${bought.has(p.id)?"":`<span class="chip warn">not bought</span>`}</h3>
         <div class="pact">${esc(p.active||"")}</div></div>
-        ${url?`<a class="btnlink" href="${esc(url)}" target="_blank" rel="noopener">Open ${kind.toLowerCase()}</a>`:`<span class="chip bad">No label found</span>`}</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">${url?`<a class="btnlink" href="${esc(url)}" target="_blank" rel="noopener">Open ${kind.toLowerCase()}</a>`:l.hasPhoto?"":`<span class="chip bad">No label found</span>`}${l.hasPhoto?`<button type="button" class="btnlink" data-lphoto="${esc(p.id)}">📷 Label photo</button>`:""}</div></div>
       ${l.note?`<div class="banner" style="font-size:.88rem">${esc(l.note)}</div>`:""}
       ${rows.length?`<dl>${rows.map(r=>`<dt>${esc(r[0])}</dt><dd>${esc(r[1])}</dd>`).join("")}</dl>`:""}
-      <div class="src">${url?`${esc(kind)} from ${esc(l.source||new URL(url).hostname)}`:"Searched"} · checked ${esc(l.checked||"")}</div>
+      <div class="src">${url?`${esc(kind)} from ${esc(l.source||new URL(url).hostname)}`:l.source==="label photo"?"Read from a label photo":"Searched"} · checked ${esc(l.checked||"")}</div>
     </div>`;}).join("");
 }
 
@@ -627,6 +640,16 @@ function renderLabels(){
   db=makeDb("chem_");
   db.collection("products").onSnapshot(s=>{ products=new Map(s.docs.map(d=>[d.id,{id:d.id,...d.data()}])); gotP=true; render(); renderLabels(); }, e=>banner("Lost the connection to the product list. Reload the page.","bad"));
   db.collection("labels").onSnapshot(s=>{ labels=new Map(s.docs.map(d=>[d.id,d.data()])); gotL=true; renderLabels(); }, e=>banner("Lost the connection to labels. Reload the page.","bad"));
+  makeDb("spray_").collection("jobs").onSnapshot(s=>{ sprayUsed=new Set(s.docs.flatMap(d=>(d.data().products||[]).map(p=>p.productId)).filter(Boolean)); render(); },()=>{});
+  // scan a label here too: it goes on the shared list, so the Spray Diary has it straight away
+  if(me.role==="family") $("#btnLabelScan").hidden=true;
+  $("#btnLabelScan").onclick=()=>$("#labelCam").click();
+  $("#labelCam").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;const m=$("#labelMsg");m.hidden=false;m.textContent="Reading the label…";
+    try{const sc=await getScanner();const {id,r,added,labelAdded}=await scanChemLabel(f,{scanner:sc,CH:db,products:new Map([...products].map(([k,v])=>[k,v])),labels:new Map(labels),who:me.name||me.email});
+      m.textContent=`✓ ${r.name} ${added?"added to the chemical list":"is already on the list"}${labelAdded?" and its label is saved":""}. It's in the Spray Diary too.`+(isAdm&&!purchases.some(x=>x.productId===id)?" 💲 No price yet – add a purchase when you have the invoice.":"");
+      lstate.q=r.name;$("#lq").value=r.name;renderLabels()}
+    catch(err){console.warn(err);m.textContent=(err&&err.message)||"Couldn't read the label."}};
+  document.addEventListener("click",e=>{const b=e.target.closest("[data-lphoto]");if(b){const p=products.get(b.dataset.lphoto);showLabelPhoto(db,b.dataset.lphoto,p&&p.name)}});
   if(isAdm){
     db.collection("purchases").onSnapshot(s=>{ purchases=s.docs.map(d=>({id:d.id,...d.data()})); gotPu=true; render(); renderLabels(); }, e=>banner("Lost the connection to purchases. Reload the page.","bad"));
     downloads=dlHelper; $("#btnExport").hidden=false;

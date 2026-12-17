@@ -1,8 +1,8 @@
 // Gunnadoo Command Centre — main app.
 // Uses Firebase Auth (logins) + Cloud Firestore (data). No build step needed.
-import { firebaseConfig, OWNER_EMAILS, OWNER_NAMES } from "./firebase-config.js?v=202612161100";
+import { firebaseConfig, OWNER_EMAILS, OWNER_NAMES } from "./firebase-config.js?v=202612170125";
 // Auto-update: if a newer version of the site has been published, reload once to get it.
-const BUILD = "202612161100";
+const BUILD = "202612170125";
 (async () => {
   try {
     if (navigator.onLine === false) return;
@@ -22,7 +22,7 @@ import {
   query, where, orderBy, serverTimestamp, writeBatch
 } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 
-import { loadFarm, grain, workshop, spray, today } from "./farmdata.js?v=202612161100";
+import { loadFarm, grain, workshop, spray, today } from "./farmdata.js?v=202612170125";
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 let db;
@@ -321,7 +321,7 @@ function gmData(F, Y, incMach) {
     const ls = F.D.filter((d) => d.paddock === p && (d.date || "").startsWith(Y)), t = ls.reduce((a, d) => a + g.cleanT(d), 0);
     let inc = 0, est = false; ls.forEach((d) => { const v = g.saleOf(d) === "sold" ? g.valueOf(d) : null; if (v != null) inc += v; else { const e = F.EST[d.crop], a = avg[d.crop]; if (e != null) { inc += e * g.cleanT(d); est = true; } else if (a && a.t) { inc += a.v / a.t * g.cleanT(d); est = true; } } });
     const crop = cropOf(p) || [...new Set(ls.map((d) => d.crop))].join(" / "), ha = haOf(p);
-    let chem = 0; F.jobs.filter((j) => (j.date || "").startsWith(Y) && (j.paddocks || []).includes(p)).forEach((j) => { const tot = (j.paddocks || []).reduce((a, q) => a + (haOf(q) || 0), 0), share = tot && ha ? ha / tot : 1 / (j.paddocks || [1]).length; chem += sp.jobCost(j) * share; });
+    let chem = 0; F.jobs.filter((j) => (j.date || "").startsWith(Y) && (j.paddocks || []).includes(p)).forEach((j) => { const tot = (j.paddocks || []).reduce((a, q) => a + (haOf(q) || 0), 0), own = j.padHa && j.areaHa ? Number(j.padHa[p]) : NaN, share = isFinite(own) ? own / j.areaHa : tot && ha ? ha / tot : 1 / (j.paddocks || [1]).length; chem += sp.jobCost(j) * share; });
     const oth = ha && num0(other[crop]) ? num0(other[crop]) * ha : 0, mc = ha ? machHa * ha : 0, gm = inc - chem - oth - mc;
     return { p, crop, ha, t, inc, est, chem, oth, mc, gm };
   });

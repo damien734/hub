@@ -118,9 +118,10 @@ dialog .in{padding:16px;display:grid;gap:10px;max-height:85vh;overflow:auto}
    <div class="sec"><span class="n">2</span>Where</div>
    <label>Farm<select id="f_farm"><option value="">All farms</option></select></label>
    <div><div class="muted" style="font-size:.88rem;font-weight:600;margin-bottom:4px">Paddocks sprayed (tap to pick)</div><div class="chips" id="padChips"></div>
-    <div class="row" style="margin-top:6px"><input id="f_newpad" placeholder="Paddock not listed? Type it" style="flex:1"><button type="button" class="small" id="addPad">Add</button></div></div>
+    <div class="row" style="margin-top:6px"><input id="f_newpad" placeholder="New paddock? Type its name" style="flex:2;min-width:150px"><input id="f_newha" type="number" step="0.1" inputmode="decimal" placeholder="ha" style="flex:1;min-width:70px"><button type="button" class="small" id="addPad">＋ Add paddock</button></div>
+    <div id="padAreas" style="display:grid;gap:6px;margin-top:8px"></div></div>
    <div class="grid">
-    <label>Area sprayed (ha)<input type="number" id="f_ha" step="0.1" inputmode="decimal"></label>
+    <label>Total area sprayed (ha)<input type="number" id="f_ha" step="0.1" inputmode="decimal" readonly style="font-weight:700"></label>
     <label>What was sprayed<select id="f_sit"><option>Crop</option><option>Fallow</option><option>Pasture</option><option>Fence line / non-crop</option><option>Pre-sowing knockdown</option><option>Seed treatment</option><option>Other</option></select></label>
     <label>Crop<input id="f_crop" list="cropList" placeholder="e.g. Wheat"><span class="muted" id="cropNote" style="font-weight:400;font-size:.8rem"></span></label>
     <label>Crop stage<input id="f_stage" placeholder="e.g. 3-leaf, GS31"></label>
@@ -239,7 +240,8 @@ dialog .in{padding:16px;display:grid;gap:10px;max-height:85vh;overflow:auto}
 <datalist id="nozzleList"></datalist><datalist id="opList"></datalist>
 
 <script type="module">
-import {requireMember,makeDb,getScanner} from "./core.js?v=202612161100";
+import {requireMember,makeDb,getScanner} from "./core.js?v=202612170125";
+import {scanChemLabel,showLabelPhoto,WHP_SHAPE,WHP_RULES} from "./chemlabel.js?v=202612170125";
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const num=v=>{if(v==null||v==="")return null;const n=Number(String(v).replace(/,/g,""));return isFinite(n)?n:null};
@@ -282,14 +284,27 @@ const padCrop=(p,dt)=>{const y=cropYear(dt),a=(PC[y]||{})[p];return (a&&a.crop)|
 function renderPads(){const fm=$("#f_farm").value,list=padList().filter(p=>!fm||pfarm(p)===fm||selPads.has(p));
   $("#padChips").innerHTML=list.length?list.map(p=>`<button type="button" class="chip${selPads.has(p)?" on":""}" data-pad="${esc(p)}">${esc(p)}${PA[p]?` <span style="opacity:.7;font-weight:400">${fmt(PA[p],0)} ha</span>`:""}</button>`).join(""):`<span class="muted">No paddocks yet – add them in the Grain Tracker, or type one below.</span>`;
   const fs=$("#f_farm"),cur=fs.value;fs.innerHTML=`<option value="">All farms</option>`+FM.map(f=>`<option${f.name===cur?" selected":""}>${esc(f.name)}</option>`).join("");fs.closest("label").classList.toggle("hide",!FM.length)}
-function padsChanged(){const ps=[...selPads],ha=ps.reduce((a,p)=>a+(num(PA[p])||0),0);
-  if(ps.length&&ps.every(p=>PA[p])&&!$("#f_ha").dataset.typed)$("#f_ha").value=Math.round(ha*10)/10;
-  setCrop();
-  $("#padNote").textContent=ps.length?`${ps.length} paddock${ps.length>1?"s":""}${ps.some(p=>!PA[p])?" · some have no area set, so check the hectares":""}`:"";renderPads();calc()}
+/* area sprayed in each paddock: starts as the whole paddock, change it if only part was sprayed with this mix */
+let padHa={};
+function renderPadAreas(){const ps=[...selPads];
+  $("#padAreas").innerHTML=ps.length?`<div class="muted" style="font-size:.85rem;font-weight:600">Area sprayed with this mix (change it if only part of a paddock was done)</div>`+ps.map(p=>`<div class="row" style="gap:8px"><span style="flex:1;font-weight:600">${esc(p)}</span>
+    <input type="number" step="0.1" inputmode="decimal" data-pha="${esc(p)}" value="${esc(padHa[p]??"")}" placeholder="ha" style="width:100px;flex:0 0 100px">
+    <span class="muted" style="font-size:.8rem;flex:0 0 90px">${PA[p]?(num(padHa[p])!=null&&num(padHa[p])<num(PA[p])-0.05?`part of ${fmt(PA[p],1)} ha`:`whole paddock`):"no size set"}</span></div>`).join(""):""}
+function sumHa(){const ps=[...selPads];if(!ps.length){$("#f_ha").value="";return}const v=ps.map(p=>num(padHa[p]));$("#f_ha").value=v.every(x=>x!=null)?Math.round(v.reduce((a,b)=>a+b,0)*10)/10:""}
+$("#padAreas").addEventListener("input",e=>{const i=e.target.closest("[data-pha]");if(!i)return;padHa[i.dataset.pha]=i.value===""?null:num(i.value);sumHa();calc()});
+$("#padAreas").addEventListener("change",renderPadAreas);
+function padsChanged(){const ps=[...selPads];
+  ps.forEach(p=>{if(!(p in padHa))padHa[p]=num(PA[p])});Object.keys(padHa).forEach(p=>{if(!selPads.has(p))delete padHa[p]});
+  sumHa();setCrop();renderPadAreas();
+  $("#padNote").textContent=ps.length&&ps.some(p=>num(padHa[p])==null)?"Put in the hectares for any paddock without a size.":"";renderPads();calc()}
 $("#padChips").onclick=e=>{const b=e.target.closest("[data-pad]");if(!b)return;const p=b.dataset.pad;selPads.has(p)?selPads.delete(p):selPads.add(p);padsChanged()};
 $("#f_farm").onchange=renderPads;
-$("#addPad").onclick=()=>{const v=$("#f_newpad").value.trim();if(!v)return;L.paddocks=[...(L.paddocks||[])];if(!L.paddocks.includes(v))L.paddocks.push(v);selPads.add(v);$("#f_newpad").value="";padsChanged()};
-$("#f_ha").oninput=()=>{$("#f_ha").dataset.typed="1";calc()};
+/* a new paddock goes on the farm's paddock list (shared with the Grain Tracker and maps); its size too, for admins */
+$("#addPad").onclick=async()=>{const v=$("#f_newpad").value.trim().replace(/\s+/g," ");if(!v)return;const ha=num($("#f_newha").value);
+  const have=padList().find(p=>p.toLowerCase()===v.toLowerCase()),name=have||v;
+  if(!have){L.paddocks=[...(L.paddocks||[]),name];try{await G.doc("lists/main").update({paddocks:L.paddocks})}catch(e){try{await G.doc("lists/main").set({...L})}catch(e2){}}}
+  if(ha!=null){padHa[name]=ha;if(isAdm&&!PA[name]){PA={...PA,[name]:ha};G.doc("settings/padarea").set({map:PA}).catch(()=>{})}}
+  selPads.add(name);$("#f_newpad").value="";$("#f_newha").value="";padsChanged();toast(have?`${name} picked`:`✓ ${name} added to the paddock list`)};
 function setCrop(){const ps=[...selPads],crops=[...new Set(ps.map(p=>padCrop(p,$("#f_date").value)).filter(Boolean))],c=$("#f_crop");
   if(crops.length){c.value=crops.join(" / ");c.readOnly=true;$("#cropNote").textContent=`From the Grain Tracker (${cropYear($("#f_date").value)} crop)`}
   else{c.readOnly=false;$("#cropNote").textContent=ps.length?"No crop set for this paddock in the Grain Tracker – type it":""}autoWhp()}
@@ -314,7 +329,8 @@ function prodRow(p={}){const nm=p.name||(PROD.get(p.productId)||{}).name||"";
    <div class="lab hide"></div></div>`}
 function labelInfo(row){const id=row.dataset.pid,box=row.querySelector(".lab"),lb=LABEL.get(id),pr=PROD.get(id);
   if(!pr||!id||id==="__other"){box.classList.add("hide");return}box.classList.remove("hide");box.style.background="none";box.style.padding="0";
-  box.innerHTML=lb&&lb.labelUrl?`<a href="${esc(lb.labelUrl)}" target="_blank" rel="noopener">📄 Open the label ↗</a>`:`<a href="https://www.google.com/search?q=${encodeURIComponent((pr.name||"")+" label pdf")}" target="_blank" rel="noopener">📄 Find the label ↗</a>`}
+  box.innerHTML=(lb&&lb.labelUrl?`<a href="${esc(lb.labelUrl)}" target="_blank" rel="noopener">📄 Open the label ↗</a>`:lb&&lb.hasPhoto?"":`<a href="https://www.google.com/search?q=${encodeURIComponent((pr.name||"")+" label pdf")}" target="_blank" rel="noopener">📄 Find the label ↗</a>`)
+    +(lb&&lb.hasPhoto?` <button type="button" class="small" data-photo="${esc(id)}">📷 Label photo</button>`:"")}
 function suggest(row){const inp=row.querySelector('[data-k="search"]'),box=row.querySelector(".sugg"),q=inp.value.trim().toLowerCase();
   const list=[...PROD.entries()].filter(([,x])=>sprayable(x)).filter(([,x])=>!q||(x.name||"").toLowerCase().includes(q)||(x.active||"").toLowerCase().includes(q))
     .sort((a,b)=>{const an=(a[1].name||"").toLowerCase(),bn=(b[1].name||"").toLowerCase();return (bn.startsWith(q)-an.startsWith(q))||an.localeCompare(bn)}).slice(0,8);
@@ -331,6 +347,7 @@ $("#prods").addEventListener("focusin",e=>{if(e.target.dataset.k==="search")sugg
 $("#prods").addEventListener("change",calc);
 $("#prods").addEventListener("click",e=>{const row=e.target.closest(".prod");if(!row)return;const pk=e.target.closest("[data-pick]");if(pk){pick(row,pk.dataset.pick);return}
   if(e.target.closest("[data-del]")){row.remove();calc();autoWhp();return}
+  const ph=e.target.closest("[data-photo]");if(ph){showLabelPhoto(CH,ph.dataset.photo,(PROD.get(ph.dataset.photo)||{}).name);return}
   if(e.target.closest("[data-scan]")){scanRow=row;$("#scanCam").click()}});
 document.addEventListener("click",e=>{if(!e.target.closest(".cb"))$$(".sugg").forEach(b=>b.classList.add("hide"))});
 function readProds(){return $$("#prods .prod").map(r=>{const g=k=>r.querySelector(`[data-k="${k}"]`).value,nm=g("search").trim();
@@ -415,7 +432,7 @@ function whpCalc(){const d=$("#f_date").value||today(),h=num($("#h_whp").value),
 
 /* ---------- read / fill the form ---------- */
 function readForm(){const old=editId&&JOBS.find(x=>x.id===editId);return {date:$("#f_date").value,start:$("#w_time").value||(old?(old.start||""):nowT()),end:old?(old.end||""):"",paddocks:[...selPads],farm:$("#f_farm").value||null,
-  areaHa:num($("#f_ha").value),situation:$("#f_sit").value,crop:$("#f_crop").value.trim(),stage:$("#f_stage").value.trim(),target:$("#f_target").value.trim(),
+  areaHa:num($("#f_ha").value),padHa:Object.fromEntries([...selPads].map(p=>[p,num(padHa[p])])),situation:$("#f_sit").value,crop:$("#f_crop").value.trim(),stage:$("#f_stage").value.trim(),target:$("#f_target").value.trim(),
   products:readProds(),water:num($("#f_water").value),tank:num($("#f_tank").value),
   sprayer:$("#f_sprayer").value.trim(),nozzle:$("#f_nozzle").value.trim(),droplet:$("#f_drop").value,pressure:num($("#f_bar").value),speed:num($("#f_speed").value),boom:num($("#f_boom").value),
   wx:{ws:num($("#w_ws").value),wd:$("#w_wd").value,wg:num($("#w_wg").value),t:num($("#w_t").value),rh:num($("#w_rh").value),inv:$("#w_inv").checked,changes:$("#w_changes").value.trim()},
@@ -423,7 +440,7 @@ function readForm(){const old=editId&&JOBS.find(x=>x.id===editId);return {date:$
   neighbours:$("#f_neigh").checked,operator:$("#f_op").value.trim(),cert:$("#f_cert").value.trim(),notes:$("#f_notes").value.trim()}}
 function fillForm(j,copy){const v=(s,x)=>{$(s).value=x??""};
   v("#f_date",copy?today():j.date);v("#w_time",copy?nowT():(j.start||""));selPads=new Set(copy?[]:(j.paddocks||[]));
-  v("#f_ha",copy?"":j.areaHa);delete $("#f_ha").dataset.typed;if(!copy&&j.areaHa!=null)$("#f_ha").dataset.typed="1";
+  padHa={};if(!copy){if(j.padHa)padHa={...j.padHa};else if((j.paddocks||[]).length===1)padHa[j.paddocks[0]]=j.areaHa??null;else (j.paddocks||[]).forEach(p=>padHa[p]=num(PA[p]))}
   v("#f_sit",j.situation||"Crop");v("#f_crop",j.crop);v("#f_stage",copy?"":j.stage);v("#f_target",j.target);
   $("#prods").innerHTML=(j.products||[]).map(prodRow).join("")||prodRow();$$("#prods .prod").forEach(labelInfo);
   ["#h_whp","#g_whp","#e_esi"].forEach(sel=>{if(copy)delete $(sel).dataset.typed;else $(sel).dataset.typed="1"});
@@ -506,7 +523,7 @@ function renderUse(){const ys=[...new Set(JOBS.map(j=>(j.date||"").slice(0,4)).f
   $("#u_year").innerHTML=(ys.length?ys:[cur]).map(y=>`<option${y===cur?" selected":""}>${y}</option>`).join("");
   const js=JOBS.filter(j=>(j.date||"").startsWith(cur)),by=$("#u_by").value;
   if(!js.length){$("#useOut").innerHTML=`<div class="card muted">No spray records for ${esc(cur)}.</div>`;return}
-  if(by==="pad"){const m={};js.forEach(j=>{const ps=j.paddocks||[],tot=ps.reduce((a,p)=>a+(num(PA[p])||0),0);ps.forEach(p=>{const share=tot&&PA[p]?(num(PA[p])/tot):1/ps.length,x=m[p]=m[p]||{n:0,ha:0,cost:0,miss:0,prods:{}};x.n++;x.ha+=(j.areaHa||0)*share;
+  if(by==="pad"){const m={};js.forEach(j=>{const ps=j.paddocks||[],tot=ps.reduce((a,p)=>a+(num(PA[p])||0),0);ps.forEach(p=>{const share=j.padHa&&j.areaHa&&num(j.padHa[p])!=null?num(j.padHa[p])/j.areaHa:tot&&PA[p]?(num(PA[p])/tot):1/ps.length,x=m[p]=m[p]||{n:0,ha:0,cost:0,miss:0,prods:{}};x.n++;x.ha+=(j.areaHa||0)*share;
       (j.products||[]).forEach(pr=>{const h=haRate(pr,j.water),q=(h.r||0)*(j.areaHa||0)*share,k=pr.name+"|"+h.u;x.prods[k]=(x.prods[k]||0)+q});if(isAdm){const c=jobCost(j);x.cost+=c.t*share;x.miss+=c.miss}})});
     $("#useOut").innerHTML=`<div class="card tscroll"><table><tr><th>Paddock</th><th class="r">Sprays</th><th>Chemicals used</th>${isAdm?`<th class="r">Cost</th><th class="r">$/ha</th>`:""}</tr>${Object.entries(m).sort((a,b)=>a[0].localeCompare(b[0],undefined,{numeric:true})).map(([p,x])=>`<tr><td><b>${esc(p)}</b>${PA[p]?`<div class="muted">${fmt(PA[p],0)} ha</div>`:""}</td><td class="r">${x.n}</td><td>${Object.entries(x.prods).map(([k,q])=>`${esc(k.split("|")[0])} ${qu(q,k.split("|")[1])}`).join("<br>")}</td>${isAdm?`<td class="r num">${money(x.cost)}${x.miss?" +":""}</td><td class="r num">${PA[p]?money(x.cost/num(PA[p])):"—"}</td>`:""}</tr>`).join("")}</table></div>`}
   else{const m={};js.forEach(j=>(j.products||[]).forEach(pr=>{const h=haRate(pr,j.water),k=pr.name+"|"+h.u,x=m[k]=m[k]||{q:0,ha:0,cost:null,id:pr.productId};x.q+=(h.r||0)*(j.areaHa||0);x.ha+=j.areaHa||0}));
@@ -570,7 +587,7 @@ async function pdf(list){try{
   list.forEach((j,n)=>{if(n)doc.addPage();doc.setFontSize(15);doc.setFont(undefined,"bold");doc.text("Pesticide application record",14,15);
     doc.setFontSize(9);doc.setFont(undefined,"normal");doc.text(`${SET.property||"Gunnadoo Grain"}  ·  Printed ${dfmt(today())}`,14,21);
     const w=j.wx||{},dt=deltaT(w.t,w.rh),h=j.whp||{},c=isAdm?jobCost(j):null;
-    const rows=[["Date & time",`${dfmt(j.date)}  ${j.start||""}${j.end?" – "+j.end:""}`],["Property",SET.property||""],["Paddock(s) / area treated",`${(j.paddocks||[]).join(", ")}  ·  ${fmt(j.areaHa,1)} ha`],
+    const rows=[["Date & time",`${dfmt(j.date)}  ${j.start||""}${j.end?" – "+j.end:""}`],["Property",SET.property||""],["Paddock(s) / area treated",`${(j.paddocks||[]).map(p=>j.padHa&&j.padHa[p]!=null?`${p} (${fmt(j.padHa[p],1)} ha)`:p).join(", ")}  ·  total ${fmt(j.areaHa,1)} ha`],
       ["Situation / crop",[j.situation,j.crop,j.stage&&"stage "+j.stage].filter(Boolean).join(" · ")],["Target",j.target||""],
       ["Water rate / total mix",`${j.water?fmt(j.water,0)+" L/ha":"—"}${j.water&&j.areaHa?"  ·  "+fmt(j.water*j.areaHa,0)+" L total":""}`],
       ["Equipment",[j.sprayer,j.nozzle,j.droplet&&j.droplet+" droplets",j.pressure!=null&&j.pressure+" bar",j.speed!=null&&j.speed+" km/h",j.boom!=null&&"boom "+j.boom+" cm"].filter(Boolean).join(" · ")],
@@ -595,26 +612,19 @@ $("#csvRecs").onclick=()=>{const r=filtered(),q=v=>`"${String(v??"").replace(/"/
 /* ---------- AI helpers (Gemini, same as the docket scanner) ---------- */
 let SCAN=null;const scanner=async()=>SCAN||(SCAN=await getScanner());
 const slug=s2=>String(s2||"").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,60)||("chem-"+Date.now());
-const WHP_SHAPE=`{"harvest":{"default":days or null,"crops":{"Wheat":days,"Barley":days,"Oats":days,"Canola":days,"Faba Beans":days,"Lupins":days,"Pasture":days}},"graze":{same shape},"esi":days or null}`;
-const WHP_RULES=`Days as numbers (weeks x7). "Not required when used as directed" = 0. Only include crops the label covers (winter cereals = Wheat, Barley, Oats; pulses = Faba Beans, Lupins). Unknown = null.`;
+const _WHP_OLD=`{"harvest":{"default":days or null,"crops":{"Wheat":days,"Barley":days,"Oats":days,"Canola":days,"Faba Beans":days,"Lupins":days,"Pasture":days}},"graze":{same shape},"esi":days or null}`;
+const _WHP_RULES_OLD=`Days as numbers (weeks x7). "Not required when used as directed" = 0. Only include crops the label covers (winter cereals = Wheat, Barley, Oats; pulses = Faba Beans, Lupins). Unknown = null.`;
 
 /* scan a label photo: read everything, add it to the chemical list, and put it in this row */
 let scanRow=null;
 async function scanLabel(file){const m=$("#scanMsg");m.textContent="Reading the label…";const row=scanRow;
-  try{const sc=await scanner();if(!sc)throw Object.assign(new Error("Label scanning isn't switched on for this site yet."),{code:"off"});
-    const r=await sc.json(`This is a photo of an Australian agricultural chemical label (it may be part of a drum or pack). Read it and return JSON only:
-{"name":"full product name as on the label","active":"active constituent(s) with concentration","type":"herbicide|fungicide|insecticide|adjuvant|tank cleaner|seed treatment|fertiliser|other","unit":"L or kg (how it's sold)","apvma":"APVMA approval / registration number","batch":"batch number","expiry":"date or null","pack":"pack size","group":"mode of action group e.g. Group 1","rates":"short summary of the main broadacre rates per ha (cereals, canola, pulses, fallow)","whp":"short summary of withholding periods (harvest, grazing, ESI)","whpData":${WHP_SHAPE},"reentry_hours":number or null,"droplet":"label droplet size or null","notes":"key restrictions: spray drift, buffer zones, rainfastness, plant-back"}
-${WHP_RULES} Use null for anything you can't read. Don't guess numbers.`,{images:file});
-    if(!r||!r.name)throw new Error("Couldn't read a product name. Try a clearer, closer photo of the front of the label.");
-    let id=[...PROD.entries()].find(([,x])=>(x.name||"").toLowerCase()===r.name.toLowerCase())?.[0],added=false;
-    if(!id){id=slug(r.name);if(PROD.has(id))id+="-"+Date.now().toString(36).slice(-4);
-      await CH.doc("products/"+id).set({name:r.name,active:r.active||"",unit:r.unit==="kg"?"kg":"L",type:(r.type||"").toLowerCase()||null,typeV:2,apvma:r.apvma||null,group:r.group||null,unconfirmed:true,addedBy:me.name,addedFrom:"label scan",createdAt:new Date().toISOString()});
-      await CH.doc("labels/"+id).set({rates:r.rates||"",whp:r.whp||"",whpData:r.whpData||null,other:[r.group,r.droplet&&("Droplet: "+r.droplet),r.notes,r.reentry_hours!=null&&`Re-entry ${r.reentry_hours} hrs`,r.pack&&("Pack "+r.pack)].filter(Boolean).join(" · ")});
-      PROD.set(id,{name:r.name,active:r.active,unit:r.unit==="kg"?"kg":"L",type:r.type});LABEL.set(id,{rates:r.rates,whp:r.whp,whpData:r.whpData});added=true}
+  try{const {id,r,added,labelAdded}=await scanChemLabel(file,{scanner:await scanner(),CH,products:PROD,labels:LABEL,who:me.name});
     const target=row&&row.isConnected?row:(()=>{$("#prods").insertAdjacentHTML("beforeend",prodRow());return $("#prods .prod:last-child")})();
     pick(target,id);if(r.batch)target.querySelector('[data-k="batch"]').value=r.batch;
     if(r.reentry_hours!=null&&!(num($("#r_entry").value)>=r.reentry_hours))$("#r_entry").value=r.reentry_hours;
-    m.textContent=added?`✓ ${r.name} added to your chemical list${r.batch?` (batch ${r.batch})`:""}. Check the rate, and the details in Chemical Costs.`:`✓ ${r.name} was already in your list${r.batch?` – batch ${r.batch} filled in`:""}.`}
+    const noPrice=!PURCH.some(p=>p.productId===id);
+    m.textContent=(added?`✓ ${r.name} added to your chemical list and labels in Chemical Costs${r.batch?` (batch ${r.batch})`:""}.`:`✓ ${r.name} was already in your list${r.batch?` – batch ${r.batch} filled in`:""}${labelAdded?", and its label is now saved":""}.`)
+      +(added||noPrice&&isAdm?(isAdm?" 💲 No price yet – add a purchase in Chemical Costs when you have the invoice.":" Damo or Carissa will add the price later."):"")}
   catch(e){console.warn(e);m.textContent=(e&&e.message)||"Couldn't read the label."}}
 ["#scanCam","#scanPick"].forEach(s2=>$(s2).addEventListener("change",e=>{const f=e.target.files[0];e.target.value="";if(f)scanLabel(f)}));
 
@@ -666,7 +676,7 @@ function applySaid(r){const set=(sel,v)=>{if(v!=null&&v!=="")$(sel).value=v};
   if(r.date)$("#f_date").value=r.date;if(r.time&&/^\d{1,2}:\d{2}$/.test(r.time))$("#w_time").value=r.time.padStart(5,"0");
   if((r.date||r.time)&&r.wind_kmh==null)wxAgain();
   const pads=padList(),fp=n=>pads.find(p=>p.toLowerCase()===String(n).toLowerCase())||pads.find(p=>p.toLowerCase().replace(/\s/g,"")===String(n).toLowerCase().replace(/\s/g,""));
-  if(r.paddocks&&r.paddocks.length){selPads=new Set();r.paddocks.forEach(n=>{const p=fp(n);if(p)selPads.add(p);else{L.paddocks=[...(L.paddocks||[]),n];selPads.add(n)}});if(r.area_ha){$("#f_ha").value=r.area_ha;$("#f_ha").dataset.typed="1"}padsChanged()}
+  if(r.paddocks&&r.paddocks.length){selPads=new Set();r.paddocks.forEach(n=>{const p=fp(n);if(p)selPads.add(p);else{L.paddocks=[...(L.paddocks||[]),n];selPads.add(n)}});padsChanged();if(r.area_ha&&selPads.size===1){padHa[[...selPads][0]]=r.area_ha;sumHa();renderPadAreas();calc()}}
   if(r.situation&&[...$("#f_sit").options].some(o=>o.value===r.situation))$("#f_sit").value=r.situation;set("#f_stage",r.stage);set("#f_target",r.target);
   if(r.products&&r.products.length){$("#prods").innerHTML="";r.products.forEach(p=>{$("#prods").insertAdjacentHTML("beforeend",prodRow());const row=$("#prods .prod:last-child"),q=String(p.name||"").toLowerCase();
     const hit=[...PROD.entries()].find(([,x])=>(x.name||"").toLowerCase()===q)||[...PROD.entries()].find(([,x])=>(x.name||"").toLowerCase().includes(q)||q.includes((x.name||"").toLowerCase()));

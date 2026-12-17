@@ -211,8 +211,8 @@ a.btnlink:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 <input type="file" id="fileIn" accept="image/*" multiple hidden>
 
 <script type="module">
-import {requireMember,makeDb,downloads as dlHelper,getScanner} from "./core.js?v=202612170125";
-import {scanChemLabel,showLabelPhoto} from "./chemlabel.js?v=202612170125";
+import {requireMember,makeDb,downloads as dlHelper,getScanner} from "./core.js?v=202612170151";
+import {scanChemLabel,showLabelPhoto} from "./chemlabel.js?v=202612170151";
 (async () => {
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -296,7 +296,7 @@ function render(){
   $("#nbList").innerHTML=nb.map(p=>`<div class="row" tabindex="0" role="button" data-id="${esc(p.id)}" style="padding:6px 0;border:0;grid-template-columns:minmax(0,1fr)"><div><span class="pname">${esc(p.name)}</span> <span class="pact">· ${esc(p.active||"—")}</span></div></div>`).join("");
 }
 
-document.addEventListener("click",e=>{ const r=e.target.closest(".row[data-id]"); if(r) openProduct(r.dataset.id); });
+document.addEventListener("click",e=>{ const b=e.target.closest("[data-buy]"); if(b){ addPurchaseFor(b.dataset.buy); return; } const r=e.target.closest(".row[data-id]"); if(r) openProduct(r.dataset.id); });
 document.addEventListener("keydown",e=>{ if((e.key==="Enter"||e.key===" ")&&e.target.matches?.(".row[data-id]")){e.preventDefault();openProduct(e.target.dataset.id);} if(e.key==="Escape") closeSheet(); });
 $("#q").addEventListener("input",e=>{state.q=e.target.value;render();});
 $("#season").addEventListener("change",e=>{state.season=e.target.value;saveView();render();});
@@ -318,6 +318,8 @@ function productOptions(selected){
 }
 
 // ---------- product detail ----------
+/* add a purchase (the price) for one product, straight from its card or the "needs a price" list */
+function addPurchaseFor(id){const p=products.get(id);if(!p)return;openEntry({mode:"manual",lines:[{description:p.name,productId:id,packSize:"",packs:"",qty:"",total:"",include:true}]})}
 function openProduct(id){
   const p=products.get(id); if(!p) return;
   const hist=purchases.filter(x=>x.productId===id).sort((a,b)=>(b.date||"0").localeCompare(a.date||"0"));
@@ -334,7 +336,7 @@ function openProduct(id){
       <div><button class="primary" id="pSave">Save product</button></div>
     </div>
     <div class="card">
-      <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><h3>Purchases</h3><span class="num muted">${qtyFmt(q)} ${esc(p.unit)} · ${money(t)}${q?` · ${money(t/q)}/${esc(p.unit)}`:""} (all seasons)</span></div>
+      <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><h3>Purchases</h3><button class="primary" id="pBuy" type="button">＋ Add a purchase / price</button><span class="num muted">${qtyFmt(q)} ${esc(p.unit)} · ${money(t)}${q?` · ${money(t/q)}/${esc(p.unit)}`:""} (all seasons)</span></div>
       <div class="hist">${hist.length?hist.map(h=>`
         <div class="hrow" data-pid="${esc(h.id)}">
           <div style="min-width:0"><div style="font-weight:600">${h.source==="opening"?"2025 opening total (from spreadsheet)":esc(h.date||"No date")}${h.supplier?` · ${esc(h.supplier)}`:""}</div>
@@ -344,6 +346,7 @@ function openProduct(id){
         </div>`).join(""):`<div class="muted">No purchases recorded.</div>`}</div>
     </div>
     ${hist.length?"":`<div><button class="danger" id="pDelete">Remove product from list</button></div>`}`);
+  sh.querySelector("#pBuy").onclick=()=>addPurchaseFor(id);
   sh.querySelector("#pSave").onclick=async()=>{
     const upd={name:sh.querySelector("#pName").value.trim()||p.name,unit:sh.querySelector("#pUnit").value,active:sh.querySelector("#pActive").value.trim(),unconfirmed:sh.querySelector("#pUnconf").checked};
     try{ await db.collection("products").doc(id).update(upd); toast("Product saved"); closeSheet(); }catch(e){ toast("Couldn't save: "+(e.message||e.code)); }
@@ -607,8 +610,8 @@ let sprayUsed=new Set();
 function renderPriceNeed(){const box=$("#priceNeed");if(!box)return;if(!isAdm){box.hidden=true;return}
   const need=[...products.values()].filter(p=>!purchases.some(x=>x.productId===p.id)&&(p.addedFrom||sprayUsed.has(p.id))).sort((a,b)=>a.name.localeCompare(b.name));
   box.hidden=!need.length;if(!need.length)return;
-  box.innerHTML=`<div class="banner" style="border-left:6px solid #e09b1a"><b>💲 ${need.length} chemical${need.length>1?"s need":" needs"} a price.</b> ${need.length>1?"They were":"It was"} added from a label photo or used in the Spray Diary, but nothing's been bought here yet. Tap one to add the purchase when you have the invoice (or scan the invoice).
-    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">${need.map(p=>`<button type="button" class="row" data-id="${esc(p.id)}" style="display:inline-block;padding:6px 10px;border:1px solid var(--line,#ccc);border-radius:16px;width:auto">${esc(p.name)}${p.addedFrom?" · new":""}</button>`).join("")}</div></div>`}
+  box.innerHTML=`<div class="banner" style="border-left:6px solid #e09b1a"><b>💲 ${need.length} chemical${need.length>1?"s need":" needs"} a price.</b> ${need.length>1?"They were":"It was"} added from a label photo or used in the Spray Diary, but nothing's been bought here yet. Tap one to put in what you paid (or scan the invoice).
+    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">${need.map(p=>`<button type="button" data-buy="${esc(p.id)}" style="display:inline-block;padding:8px 12px;border:1px solid var(--line,#ccc);border-radius:16px;width:auto">＋ ${esc(p.name)}${p.addedFrom?" · new":""}</button>`).join("")}</div></div>`}
 function renderLabels(){
   if($("#viewLabels").hidden||!gotP||!gotL) return;
   const bought=new Set(isAdm?purchases.map(p=>p.productId):[...products.keys()]);

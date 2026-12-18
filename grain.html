@@ -279,7 +279,7 @@ body.staff .staffnote{display:inline!important}
 </section>
 </main>
 <script type="module">
-import {requireMember,makeDb,downloads,getScanner} from "./core.js?v=202612181203";
+import {requireMember,makeDb,downloads,getScanner} from "./core.js?v=202612181221";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const fmt=(n,d=2)=>Number(n).toLocaleString("en-AU",{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -785,6 +785,14 @@ function cashEditor(d){const same=allDel().filter(x=>x.cash&&x.buyer&&d.buyer&&x
     ${same?`<label style="grid-column:1/-1;display:flex;flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="ce_all" style="width:auto;flex:none"> Also apply buyer, price and terms to the other ${same} load${same>1?"s":""} for ${esc(d.buyer)}</label>`:""}
    </div>
    <div class="row"><button class="p" type="button" data-csave="1">Save</button><button type="button" data-ccancel="1">Cancel</button><button class="x" type="button" data-cremove="1">Take off cash sale (back to warehouse)</button></div></div>`}
+function buyerSum(rows){const g={};rows.forEach(r=>{const k=r.d.buyer||"(no buyer named)",o=g[k]||(g[k]={n:0,t:0,owe:0,paid:0,od:0,np:0,crops:new Set()});
+  o.n++;o.t+=cleanT(r.d);o.crops.add(r.d.crop);if(r.v==null)o.np++;if(r.d.paid)o.paid+=r.v||0;else{o.owe+=r.v||0;if(r.x&&dleft(r.x)<0)o.od+=r.v||0}});
+  const L=Object.entries(g).sort((a,b)=>b[1].owe-a[1].owe||a[0].localeCompare(b[0]));if(!L.length)return "";
+  return `<details id="cBuy"${cBuyOpen?" open":""} style="margin:6px 0"><summary><b>By buyer</b> (${L.length})</summary>
+   <table style="width:100%;border-collapse:collapse;font-size:.92em;margin-top:4px"><tr style="text-align:left;border-bottom:1px solid var(--bd)"><th>Buyer</th><th style="text-align:right">t</th><th style="text-align:right">Owing</th><th style="text-align:right">Paid</th></tr>
+   ${L.map(([k,o])=>`<tr style="border-bottom:1px solid var(--bd)"><td>${esc(k)}<div class="mut" style="font-size:.85em">${o.n} load${o.n>1?"s":""} · ${[...o.crops].map(esc).join(", ")}${o.np?` · <span class="err">${o.np} no price</span>`:""}</div></td><td style="text-align:right">${fmt(o.t)}</td><td style="text-align:right"><b>${money(o.owe)}</b>${o.od?`<div class="err" style="font-size:.85em;font-weight:700">${money(o.od)} overdue</div>`:""}</td><td style="text-align:right">${money(o.paid)}</td></tr>`).join("")}
+   ${L.length>1?`<tr><td><b>Total</b></td><td style="text-align:right"><b>${fmt(L.reduce((s,[,o])=>s+o.t,0))}</b></td><td style="text-align:right"><b>${money(L.reduce((s,[,o])=>s+o.owe,0))}</b></td><td style="text-align:right"><b>${money(L.reduce((s,[,o])=>s+o.paid,0))}</b></td></tr>`:""}</table></details>`}
+let cBuyOpen=true;
 function cashCard(){const box=$("#cashList");if(!box)return;if(!owner()){box.innerHTML="";return}
   const all=allDel().filter(d=>d.cash),info=d=>{const t=termsOf(d);return{d,t,x:t?dueOf(d.date,t.n,t.eow):null,v:val(d)}},
     unp=all.filter(d=>!d.paid).map(info).sort((a,b)=>(a.x?a.x-0:9e15)-(b.x?b.x-0:9e15)||(a.d.date||"").localeCompare(b.d.date||"")),
@@ -795,6 +803,7 @@ function cashCard(){const box=$("#cashList");if(!box)return;if(!owner()){box.inn
   box.innerHTML=`<div class="card" style="border-left:6px solid #2e7d32"><span class="big">💵 Cash sales</span>
    ${od.length?`<div class="err" style="font-weight:800;margin:4px 0">⚠ OVERDUE ${money(odAmt)} · ${od.length} load${od.length>1?"s":""} past due</div>`:""}
    <div>${all.length} cash sale load${all.length>1?"s":""} · ${fmt(all.reduce((s,d)=>s+cleanT(d),0))} t · Owing <b>${money(owing)}</b></div>
+   ${buyerSum([...unp,...paid])}
    ${unp.length?unp.map(r=>cashRow(r.d,r.t,r.x,r.v)).join(""):`<div class="mut">All cash sales paid ✓</div>`}
    ${unp.length>1?`<div class="row" style="margin-top:2px"><button class="x" data-paid="${unp.map(r=>pid(r.d)).join(",")}">Mark all paid</button></div>`:""}
    ${paid.length?`<details id="cPaid"${cPaidOpen?" open":""} style="margin-top:6px"><summary>Paid cash sales (${paid.length}) · ${money(paid.reduce((s,r)=>s+(r.v||0),0))}</summary>${paid.map(r=>cashRow(r.d,r.t,r.x,r.v)).join("")}</details>`:""}</div>`}
@@ -815,7 +824,7 @@ $("#cashList")&&($("#cashList").onclick=async e=>{const b=e.target.closest("butt
       const pr=db.doc("pricing/"+pk(x));if(price!=null){await pr.set({v:price});P[pk(x)]=price}else if(x===d){await pr.delete().catch(()=>{});delete P[pk(x)]}}catch(err){bad++}}
     cEdit=null;status(bad?`${bad} load${bad>1?"s":""} could not be saved.`:`Cash sale${L.length>1?"s":""} updated (${L.length} load${L.length>1?"s":""}).`,!!bad);if(!bad)setTimeout(()=>status(""),4000);renderAll();return}
   await payBtn(b)});
-$("#cashList")?.addEventListener("toggle",e=>{if(e.target.id==="cPaid")cPaidOpen=e.target.open},true);
+$("#cashList")?.addEventListener("toggle",e=>{if(e.target.id==="cPaid")cPaidOpen=e.target.open;if(e.target.id==="cBuy")cBuyOpen=e.target.open},true);
 let densOpen=false;document.addEventListener("toggle",e=>{if(e.target.id==="densBox")densOpen=e.target.open},true);
 function capForm(){const b=isBag($("#cap_store").value);$("#cap_m3l").classList.toggle("hide",b);$("#cap_tl").classList.toggle("hide",b)}
 function renderCap(){const sel=$("#cap_store");if(!sel)return;const cur=sel.value;sel.innerHTML=farmStores().map(x=>`<option${x===cur?" selected":""}>${esc(x)}</option>`).join("");capForm();

@@ -1,7 +1,7 @@
 // Shared login + database helpers for the app pages (grain.html, chemicals.html).
-import { firebaseConfig, OWNER_EMAILS, OWNER_NAMES, RECAPTCHA_SITE_KEY } from "./firebase-config.js?v=202612170151";
+import { firebaseConfig, OWNER_EMAILS, OWNER_NAMES, RECAPTCHA_SITE_KEY } from "./firebase-config.js?v=202612181021";
 // Auto-update: if a newer version of the site has been published, reload once to get it.
-const BUILD = "202612170151";
+const BUILD = "202612181021";
 (async () => {
   try {
     if (navigator.onLine === false) return;
@@ -143,9 +143,13 @@ const blobToBase64 = (b) => new Promise((ok, bad) => {
 // Models tried in order. Names from Firebase's supported-models list (Gemini Developer API).
 // gemini-3.5-flash is a stable model with a longer support window; the others are fallbacks
 // used when a model is busy ("high demand") or unavailable.
-const SCAN_MODELS = ["gemini-3.5-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite"];
+// Dec 2026: gemini-3.5-flash / 3.8-flash were hanging for 30 s – 3 min, while flash-lite read a test
+// docket correctly in ~3 s. So lite goes first, the bigger models are the backup, and no single try
+// may take longer than TRY_MS before we move on.
+const SCAN_MODELS = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.8-flash"];
 const FAST_MODELS = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.8-flash"];
-const busyErr = (msg) => /\b(500|502|503|504|429)\b|high demand|overloaded|unavailable|try again later|exhausted|deadline/i.test(msg);
+const TRY_MS = 30000;
+const busyErr = (msg) => /\b(500|502|503|504|429)\b|high demand|overloaded|unavailable|try again later|exhausted|deadline|timed? ?out|timeout/i.test(msg);
 const goneErr = (msg) => /\b404\b|not found|is not supported|no longer available/i.test(msg);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -174,7 +178,11 @@ export async function getScanner() {
     outer: for (const name of order) {
       let quick = !!opts.fast;
       for (let attempt = 0; attempt < 2; attempt++) {
-        try { res = await modelFor(name, quick).generateContent(parts); break outer; }
+        try {
+          res = await Promise.race([modelFor(name, quick).generateContent(parts),
+            new Promise((_, bad) => setTimeout(() => bad(new Error("timed out after " + TRY_MS / 1000 + "s (busy)")), TRY_MS))]);
+          break outer;
+        }
         catch (e) {
           // a model that doesn't take the thinking setting: ask it again without
           if (quick && /thinking|invalid.?argument|\b400\b/i.test(String(e?.message || e))) { quick = false; attempt--; continue; }

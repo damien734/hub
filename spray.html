@@ -233,6 +233,13 @@ dialog .in{padding:16px;display:grid;gap:10px;max-height:85vh;overflow:auto}
    <button type="button" class="small" id="s_spAdd">＋ Add a sprayer</button>
    <button class="primary" id="s_save">Save setup</button>
   </div>
+  <div class="card">
+   <h2>📥 Import spray records</h2>
+   <div class="muted" style="font-size:.85rem">Load a records file (from Claude, e.g. typed up from the paper spray log). You'll see every record first: paddocks and chemicals not in the app yet are marked 🆕, and records already in the diary for that date and paddock are unticked. Missing weather is looked up for 12 noon on the day.</div>
+   <label>Records file (.json)<input type="file" id="imp_file" accept=".json,application/json"></label>
+   <div id="imp_prev"></div>
+   <div id="imp_undo"></div>
+  </div>
  </section>
 </div>
 
@@ -240,8 +247,8 @@ dialog .in{padding:16px;display:grid;gap:10px;max-height:85vh;overflow:auto}
 <datalist id="nozzleList"></datalist><datalist id="opList"></datalist>
 
 <script type="module">
-import {requireMember,makeDb,getScanner} from "./core.js?v=202612181221";
-import {scanChemLabel,showLabelPhoto,WHP_SHAPE,WHP_RULES} from "./chemlabel.js?v=202612181221";
+import {requireMember,makeDb,getScanner} from "./core.js?v=202612181241";
+import {scanChemLabel,showLabelPhoto,WHP_SHAPE,WHP_RULES} from "./chemlabel.js?v=202612181241";
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const num=v=>{if(v==null||v==="")return null;const n=Number(String(v).replace(/,/g,""));return isFinite(n)?n:null};
@@ -688,8 +695,65 @@ function applySaid(r){const set=(sel,v)=>{if(v!=null&&v!=="")$(sel).value=v};
 
 /* ---------- live data ---------- */
 const rerender=()=>{renderPads();fillLists();renderWhp();if(!$("#t-list").classList.contains("hide"))renderList();if(!$("#t-use").classList.contains("hide"))renderUse()};
+
+/* ---------- import records from a file (admin) ---------- */
+let IMP=null;
+const pnorm=s=>{let x=String(s||"").toLowerCase().replace(/\bnorth\b/g,"nth").replace(/\bsouth\b/g,"sth").replace(/\bnorth[- ]?east\b|\bne\b/g,"nth east").replace(/\bnorth[- ]?west\b|\bnw\b/g,"nth west").replace(/[^a-z0-9]/g,"");
+  const m=x.match(/^[o0](\d+)$/);return m?"o"+(+m[1]):x.replace(/^w0*(\d+)$/,"w$1")};
+const findPad=n=>{const k=pnorm(n);return padList().find(p=>pnorm(p)===k)||null};
+const findProd=names=>{for(const n of [].concat(names)){const k=String(n).toLowerCase().replace(/[^a-z0-9]/g,"");const hit=[...PROD.entries()].find(([,x])=>String(x.name||"").toLowerCase().replace(/[^a-z0-9]/g,"")===k);if(hit)return hit[0]}return null};
+const isDup=j=>JOBS.some(x=>x.date===j.date&&(x.paddocks||[]).some(p=>j.paddocks.some(q=>pnorm(q.name)===pnorm(p))));
+function impRender(){const box=$("#imp_prev");if(!IMP){box.innerHTML="";return}
+  const J=IMP.jobs,np=new Set(),nc=new Set();
+  const rows=J.map((j,i)=>{const pads=j.paddocks.map(p=>{const f=findPad(p.name);if(!f)np.add(p.name);return `${f?esc(f):"🆕 "+esc(p.name)}${p.ha!=null?" "+fmt(p.ha,2):""}`}).join(", ");
+    const pr=(j.products||[]).map(p=>{const f=findProd([p.name,...(p.alt||[])]);if(!f)nc.add(p.name);return `${f?esc(PROD.get(f).name):"🆕 "+esc(p.name)} ${p.rate??""} ${esc(p.unit||"")}`}).join(" · ");
+    const w=j.wx||{},miss=["t","rh","ws","wd"].filter(k=>w[k]==null||w[k]==="");
+    return `<tr style="${j._dup?"opacity:.55":""}"><td><input type="checkbox" data-imp="${i}"${j._on?" checked":""} style="width:auto;min-height:0"></td><td>${dfmt(j.date)}${j._dup?`<div class="muted" style="font-size:.75rem">already in diary</div>`:""}</td><td>${pads}</td><td>${pr||"—"}${j.notes?`<div class="muted" style="font-size:.8rem">📝 ${esc(j.notes)}</div>`:""}</td><td style="font-size:.8rem">${j.water??""}${j.water!=null?" L/ha":""}<br>${miss.length?`<span class="muted">look up ${miss.join(", ")}</span>`:"✓"}</td></tr>`}).join("");
+  const on=J.filter(j=>j._on).length;
+  box.innerHTML=`<div style="margin:8px 0"><b>${J.length} records in the file</b> · ${on} ticked${np.size?` · 🆕 paddocks: ${[...np].map(esc).join(", ")}`:""}${nc.size?` · 🆕 chemicals (will be added to Chemical Costs, price needed): ${[...nc].map(esc).join(", ")}`:""}</div>
+   <div style="overflow:auto;max-height:60vh"><table><tr><th></th><th>Date</th><th>Paddocks (ha)</th><th>Chemicals (rate)</th><th>Water / weather</th></tr>${rows}</table></div>
+   <div class="row" style="margin-top:8px"><button class="primary" id="imp_go"${on?"":" disabled"}>Import ${on} record${on!==1?"s":""}</button><button type="button" class="small" id="imp_x">Cancel</button></div><div id="imp_msg" class="muted"></div>`}
+function impUndoRender(){const box=$("#imp_undo");if(!box)return;const g={};JOBS.filter(j=>j.importId).forEach(j=>{(g[j.importId]=g[j.importId]||{n:0,src:j.importSrc||""}).n++});
+  box.innerHTML=Object.entries(g).map(([id,o])=>`<div class="row" style="margin-top:6px;align-items:center"><span class="muted" style="font-size:.85rem">Imported: ${esc(o.src)} · ${o.n} records</span><button type="button" class="small" data-impundo="${esc(id)}">Undo this import</button></div>`).join("")}
+$("#imp_file").onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const d=JSON.parse(await f.text());if(!Array.isArray(d.jobs))throw 0;
+    IMP={...d,jobs:d.jobs.map(j=>{const x={...j,paddocks:(j.paddocks||[]).map(p=>typeof p==="string"?{name:p}:p)};x._dup=isDup(x);x._on=!x._dup;return x})};impRender()}
+  catch(err){toast("That isn't a records file",true);IMP=null;impRender()}};
+$("#t-set").addEventListener("change",e=>{const c=e.target.closest("[data-imp]");if(!c||!IMP)return;IMP.jobs[+c.dataset.imp]._on=c.checked;impRender()});
+$("#t-set").addEventListener("click",async e=>{const b=e.target.closest("button");if(!b)return;
+  if(b.id==="imp_x"){IMP=null;$("#imp_file").value="";impRender();return}
+  if(b.dataset.impundo){if(b.dataset.armed!=="1"){b.dataset.armed="1";b.textContent="Tap again: delete these records";return}
+    const L2=JOBS.filter(j=>j.importId===b.dataset.impundo);let n=0;for(const j of L2){try{await db.doc("jobs/"+j.id).delete();n++}catch(err){}}toast(`${n} imported records removed`);return}
+  if(b.id!=="imp_go"||!IMP)return;
+  if(b.dataset.armed!=="1"){b.dataset.armed="1";b.textContent="Tap again to import";return}
+  b.disabled=true;const msg=$("#imp_msg"),J=IMP.jobs.filter(j=>j._on),batch="imp_"+Date.now(),src=IMP.source||"file";
+  const la=num(SET.lat),lo=num(SET.lon);let done=0,bad=0,wxMiss=0;
+  // new chemicals first
+  const pid={};for(const j of J)for(const p of j.products||[]){if(pid[p.name]!==undefined)continue;let id=findProd([p.name,...(p.alt||[])]);
+    if(!id){const np=(IMP.newProducts||[]).find(x=>x.name===p.name)||{};id="imp_"+p.name.toLowerCase().replace(/[^a-z0-9]+/g,"_").replace(/^_|_$/g,"");
+      try{await CH.doc("products/"+id).set({name:p.name,active:np.active||"",unit:np.unit||(/kg|g/.test(p.unit||"")?"kg":"L"),type:np.type||null,typeV:np.type?2:null,unconfirmed:!np.active,addedBy:me.name||"",addedFrom:"spray log import",createdAt:new Date().toISOString()});PROD.set(id,{name:p.name})}catch(err){id="__other"}}
+    pid[p.name]=id}
+  // new paddocks onto the farm list
+  const newPads=[...new Set(J.flatMap(j=>j.paddocks.map(p=>p.name)).filter(n=>!findPad(n)))];
+  if(newPads.length){L.paddocks=[...(L.paddocks||[]),...newPads];try{await G.doc("lists/main").update({paddocks:L.paddocks})}catch(err){}}
+  for(const j of J){msg.textContent=`Saving ${done+bad+1} of ${J.length}…`;
+    const pads=j.paddocks.map(p=>({n:findPad(p.name)||p.name,ha:p.ha??null})),w={ws:null,wd:"",wg:null,t:null,rh:null,inv:false,changes:"",...(j.wx||{})},auto=[];
+    if(la!=null&&lo!=null&&["t","rh","ws","wd"].some(k=>w[k]==null||w[k]==="")){try{const c=(await wxHour(la,lo,j.date,"12:00")).current;
+        if(w.t==null&&c.temperature_2m!=null){w.t=Math.round(c.temperature_2m*10)/10;auto.push("temp")}
+        if(w.rh==null&&c.relative_humidity_2m!=null){w.rh=Math.round(c.relative_humidity_2m);auto.push("humidity")}
+        if(w.ws==null&&c.wind_speed_10m!=null){w.ws=Math.round(c.wind_speed_10m);auto.push("wind speed")}
+        if(!w.wd&&c.wind_direction_10m!=null){w.wd=dirOf(c.wind_direction_10m);auto.push("wind direction")}
+        if(w.wg==null&&c.wind_gusts_10m!=null){w.wg=Math.round(c.wind_gusts_10m);auto.push("gusts")}}catch(err){wxMiss++}}
+    const area=pads.every(p=>p.ha!=null)?Math.round(pads.reduce((a,p)=>a+p.ha,0)*100)/100:null,crops=[...new Set(pads.map(p=>padCrop(p.n,j.date)).filter(Boolean))];
+    const notes=[j.notes,auto.length?`Not on the paper log – ${auto.join(", ")} looked up for 12 noon (Open-Meteo).`:""].filter(Boolean).join("\n");
+    const rec={date:j.date,start:"",end:"",paddocks:pads.map(p=>p.n),farm:null,areaHa:area,padHa:Object.fromEntries(pads.map(p=>[p.n,p.ha])),situation:j.situation||"",crop:j.crop||(crops.length===1?crops[0]:""),stage:j.stage||"",target:j.target||"",
+      products:(j.products||[]).map(p=>({productId:pid[p.name]||"__other",name:pid[p.name]&&pid[p.name]!=="__other"?(PROD.get(pid[p.name])||{}).name||p.name:p.name,rate:p.rate??null,unit:p.unit||"L",batch:p.batch||""})),
+      water:j.water??null,tank:null,sprayer:j.sprayer||"",nozzle:"",droplet:"",pressure:null,speed:null,boom:null,wx:w,whp:{harvest:null,graze:null,esi:null,reentry:null},neighbours:false,operator:j.operator||"",cert:"",notes,
+      importId:batch,importSrc:src,by:me.uid,byName:me.name||"",createdAt:Date.now()};
+    try{await db.collection("jobs").add(rec);done++}catch(err){bad++}}
+  msg.textContent=`${done} records imported${bad?` · ${bad} failed`:""}${wxMiss?` · weather not found for ${wxMiss}`:""}${la==null?" · no farm location set, so no weather was looked up":""}.`;
+  toast(`${done} spray records imported`,!!bad);IMP=null;$("#imp_file").value="";setTimeout(()=>{$("#imp_prev").innerHTML=`<div class="muted">${msg.textContent}</div>`},50)});
 let gotJobs=false;
-db.collection("jobs").onSnapshot(s=>{JOBS=s.docs.map(d=>({id:d.id,...d.data()}));if(!gotJobs){gotJobs=true;if(canWork&&!editId)setupDefaults()}rerender()},e=>console.warn(e));
+db.collection("jobs").onSnapshot(s=>{JOBS=s.docs.map(d=>({id:d.id,...d.data()}));setTimeout(impUndoRender,0);if(!gotJobs){gotJobs=true;if(canWork&&!editId)setupDefaults()}rerender()},e=>console.warn(e));
 db.doc("settings/main").onSnapshot(s=>{SET=s.exists?(s.data()||{}):{};fillLists();if(!gotSet){gotSet=true;if(canWork&&!editId&&gotJobs)setupDefaults();if(wantWx)runWx()}},()=>{gotSet=true;if(wantWx)runWx()});
 G.doc("lists/main").onSnapshot(s=>{L=s.exists?(s.data()||{}):{};rerender()},()=>{});
 G.doc("settings/padarea").onSnapshot(s=>{PA=s.exists&&s.data().map?s.data().map:{};rerender()},()=>{});

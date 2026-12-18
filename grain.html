@@ -279,7 +279,7 @@ body.staff .staffnote{display:inline!important}
 </section>
 </main>
 <script type="module">
-import {requireMember,makeDb,downloads,getScanner} from "./core.js?v=202612181021";
+import {requireMember,makeDb,downloads,getScanner} from "./core.js?v=202612181203";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const fmt=(n,d=2)=>Number(n).toLocaleString("en-AU",{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -769,17 +769,53 @@ $("#bk_go").addEventListener("click",async()=>{const b=$("#bk_go"),to=$("#bk_to"
   bkTick.clear();status(`${ok} load${ok!==1?"s":""} allocated${bad?` · ${bad} failed`:""}.`,!!bad);if(bad)return;
   setTimeout(()=>status(""),4000);renderAll()});
 
-/* cash sales: payment clock (admin) */
+/* cash sales: payment clock + edit (admin) */
+let cEdit=null,cPaidOpen=false;
+function cashRow(d,t,x,v){const id=pid(d),paidRow=!!d.paid;
+  return `<div class="it" style="border-top:1px solid var(--bd);padding-top:4px"><span>${dfmt(new Date(d.date+"T00:00:00"))} · ${esc(d.crop)} ${fmt(cleanT(d))} t${d.buyer?" · "+esc(d.buyer):""}${d._out?" · out load":""}<br>${paidRow?`<span class="mut">Paid ✓</span>`:x?`Due <b class="${dleft(x)<0?"err":""}">${dfmt(x)}</b> <span class="${dleft(x)<0?"err":""}" style="font-weight:${dleft(x)<0?800:400}">(${clock(x)})</span> · ${tlab(t)}`:`<span class="mut">No payment terms set</span>`}${P[pk(d)]!=null?` · $${fmt(P[pk(d)])}/t`:""}${v!=null?` · ≈ ${money(v)}`:` · <span class="err">no price</span>`}</span>
+   <span style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end"><button class="x" data-cedit="${id}">✏️ Edit</button>${paidRow?"":`<button class="x" data-paid="${id}">Mark paid</button>`}</span></div>${cEdit===id?cashEditor(d):""}`}
+function cashEditor(d){const same=allDel().filter(x=>x.cash&&x.buyer&&d.buyer&&x.buyer===d.buyer&&pid(x)!==pid(d)).length;
+  return `<div id="ce_box" data-id="${pid(d)}" style="border:2px solid #2e7d32;border-radius:10px;padding:8px;margin:4px 0 8px"><b>Edit cash sale · ${esc(d.crop)} ${fmt(cleanT(d))} t</b>
+   <div class="grid">
+    <label>Buyer<input id="ce_buyer" value="${esc(d.buyer||"")}" placeholder="Who bought it"></label>
+    <label>Cash price $/t 🔒<input type="number" id="ce_price" step="0.01" inputmode="decimal" value="${P[pk(d)]??""}"></label>
+    <label>Payment basis<select id="ce_pbasis"><option value="days"${d.pbasis!=="eow"?" selected":""}>Days from delivery</option><option value="eow"${d.pbasis==="eow"?" selected":""}>End of delivery week + days</option></select></label>
+    <label>Payment terms (days)<input type="number" id="ce_pdays" inputmode="numeric" value="${d.pdays??""}" placeholder="e.g. 7"></label>
+    <label style="grid-column:1/-1;display:flex;flex-direction:row;align-items:center;gap:8px;font-weight:700"><input type="checkbox" id="ce_paid"${d.paid?" checked":""} style="width:auto;flex:none"> Paid</label>
+    ${same?`<label style="grid-column:1/-1;display:flex;flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="ce_all" style="width:auto;flex:none"> Also apply buyer, price and terms to the other ${same} load${same>1?"s":""} for ${esc(d.buyer)}</label>`:""}
+   </div>
+   <div class="row"><button class="p" type="button" data-csave="1">Save</button><button type="button" data-ccancel="1">Cancel</button><button class="x" type="button" data-cremove="1">Take off cash sale (back to warehouse)</button></div></div>`}
 function cashCard(){const box=$("#cashList");if(!box)return;if(!owner()){box.innerHTML="";return}
-  const all=allDel().filter(d=>d.cash),unp=all.filter(d=>!d.paid).map(d=>{const t=termsOf(d);return{d,t,x:t?dueOf(d.date,t.n,t.eow):null,v:val(d)}}).sort((a,b)=>(a.x?a.x-0:9e15)-(b.x?b.x-0:9e15)||(a.d.date||"").localeCompare(b.d.date||""));
+  const all=allDel().filter(d=>d.cash),info=d=>{const t=termsOf(d);return{d,t,x:t?dueOf(d.date,t.n,t.eow):null,v:val(d)}},
+    unp=all.filter(d=>!d.paid).map(info).sort((a,b)=>(a.x?a.x-0:9e15)-(b.x?b.x-0:9e15)||(a.d.date||"").localeCompare(b.d.date||"")),
+    paid=all.filter(d=>d.paid).map(info).sort((a,b)=>(b.d.date||"").localeCompare(a.d.date||""));
   if(!all.length){box.innerHTML="";return}
+  if(cEdit&&paid.some(r=>pid(r.d)===cEdit))cPaidOpen=true;
   const owing=unp.reduce((s,r)=>s+(r.v||0),0),od=unp.filter(r=>r.x&&dleft(r.x)<0),odAmt=od.reduce((s,r)=>s+(r.v||0),0);
   box.innerHTML=`<div class="card" style="border-left:6px solid #2e7d32"><span class="big">💵 Cash sales</span>
    ${od.length?`<div class="err" style="font-weight:800;margin:4px 0">⚠ OVERDUE ${money(odAmt)} · ${od.length} load${od.length>1?"s":""} past due</div>`:""}
    <div>${all.length} cash sale load${all.length>1?"s":""} · ${fmt(all.reduce((s,d)=>s+cleanT(d),0))} t · Owing <b>${money(owing)}</b></div>
-   ${unp.length?unp.map(({d,t,x,v})=>`<div class="it" style="border-top:1px solid var(--bd);padding-top:4px"><span>${dfmt(new Date(d.date+"T00:00:00"))} · ${esc(d.crop)} ${fmt(cleanT(d))} t${d.buyer?" · "+esc(d.buyer):""}${d._out?" · out load":""}<br>${x?`Due <b class="${dleft(x)<0?"err":""}">${dfmt(x)}</b> <span class="${dleft(x)<0?"err":""}" style="font-weight:${dleft(x)<0?800:400}">(${clock(x)})</span> · ${tlab(t)}`:`<span class="mut">No payment terms set</span>`}${v!=null?` · ≈ ${money(v)}`:` · <span class="err">no price</span>`}</span><button class="x" data-paid="${pid(d)}">Mark paid</button></div>`).join(""):`<div class="mut">All cash sales paid ✓</div>`}
-   ${unp.length>1?`<div class="row" style="margin-top:2px"><button class="x" data-paid="${unp.map(r=>pid(r.d)).join(",")}">Mark all paid</button></div>`:""}</div>`}
-$("#cashList")&&($("#cashList").onclick=async e=>{const b=e.target.closest("button");if(b)await payBtn(b)});
+   ${unp.length?unp.map(r=>cashRow(r.d,r.t,r.x,r.v)).join(""):`<div class="mut">All cash sales paid ✓</div>`}
+   ${unp.length>1?`<div class="row" style="margin-top:2px"><button class="x" data-paid="${unp.map(r=>pid(r.d)).join(",")}">Mark all paid</button></div>`:""}
+   ${paid.length?`<details id="cPaid"${cPaidOpen?" open":""} style="margin-top:6px"><summary>Paid cash sales (${paid.length}) · ${money(paid.reduce((s,r)=>s+(r.v||0),0))}</summary>${paid.map(r=>cashRow(r.d,r.t,r.x,r.v)).join("")}</details>`:""}</div>`}
+const docOf=id=>db.doc(id.startsWith("o:")?"outloads/"+id.slice(2):"deliveries/"+id);
+const byPid=id=>allDel().find(d=>pid(d)===id);
+$("#cashList")&&($("#cashList").onclick=async e=>{const b=e.target.closest("button");if(!b)return;
+  if(b.dataset.cedit){cEdit=cEdit===b.dataset.cedit?null:b.dataset.cedit;cashCard();$("#ce_box")?.scrollIntoView({block:"nearest"});return}
+  if(b.dataset.ccancel){cEdit=null;cashCard();return}
+  if(b.dataset.csave||b.dataset.cremove){const id=$("#ce_box").dataset.id,d=byPid(id);if(!d)return;
+    if(b.dataset.cremove){if(b.dataset.armed!=="1"){b.dataset.armed="1";b.textContent="Tap again: back to warehouse";return}
+      try{await docOf(id).update({cid:null,cash:false,sale:"warehouse",buyer:null,pbasis:null,pdays:null,paid:false});await db.doc("pricing/"+pk(d)).delete().catch(()=>{});
+        cEdit=null;status("Taken off cash sale – back in warehouse.");setTimeout(()=>status(""),4000);renderAll()}catch(err){status("Could not update ("+(err.code||"error")+").",true)}return}
+    const pd=parseInt($("#ce_pdays").value,10),price=num("#ce_price"),buyer=$("#ce_buyer").value.trim()||null,
+      patch={buyer,pbasis:$("#ce_pbasis").value,pdays:Number.isFinite(pd)?pd:null},
+      L=[d,...($("#ce_all")?.checked?allDel().filter(x=>x.cash&&x.buyer===d.buyer&&pid(x)!==id):[])];
+    b.disabled=true;b.textContent="Saving…";let bad=0;
+    for(const x of L){try{await docOf(pid(x)).update(x===d?{...patch,paid:$("#ce_paid").checked}:patch);
+      const pr=db.doc("pricing/"+pk(x));if(price!=null){await pr.set({v:price});P[pk(x)]=price}else if(x===d){await pr.delete().catch(()=>{});delete P[pk(x)]}}catch(err){bad++}}
+    cEdit=null;status(bad?`${bad} load${bad>1?"s":""} could not be saved.`:`Cash sale${L.length>1?"s":""} updated (${L.length} load${L.length>1?"s":""}).`,!!bad);if(!bad)setTimeout(()=>status(""),4000);renderAll();return}
+  await payBtn(b)});
+$("#cashList")?.addEventListener("toggle",e=>{if(e.target.id==="cPaid")cPaidOpen=e.target.open},true);
 let densOpen=false;document.addEventListener("toggle",e=>{if(e.target.id==="densBox")densOpen=e.target.open},true);
 function capForm(){const b=isBag($("#cap_store").value);$("#cap_m3l").classList.toggle("hide",b);$("#cap_tl").classList.toggle("hide",b)}
 function renderCap(){const sel=$("#cap_store");if(!sel)return;const cur=sel.value;sel.innerHTML=farmStores().map(x=>`<option${x===cur?" selected":""}>${esc(x)}</option>`).join("");capForm();

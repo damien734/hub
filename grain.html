@@ -224,7 +224,7 @@ body.staff .staffnote{display:inline!important}
 <section id="t-silo" class="hide"><h2 style="margin:4px 0 8px">Silos &amp; Grain Bags</h2><div id="siloBoard"></div></section>
 <section id="t-tot" class="hide">
  <div id="ngrTabs" class="seg hide"></div><div id="ngrNote" class="mut hide" style="margin:-4px 0 8px"></div>
- <div id="moneyTot" class="own"></div><div id="estTot" class="own"></div><div id="totals"></div><div id="levelTot"></div><div id="stockTot"></div><div id="padTot"></div>
+ <div id="pieTot"></div><div id="moneyTot" class="own"></div><div id="estTot" class="own"></div><div id="totals"></div><div id="levelTot"></div><div id="stockTot"></div><div id="padTot"></div>
  <div class="own">
   <div class="card">
    <span class="big">📱 Phone notifications</span>
@@ -279,7 +279,7 @@ body.staff .staffnote{display:inline!important}
 </section>
 </main>
 <script type="module">
-import {requireMember,makeDb,downloads,getScanner} from "./core.js?v=202612192336";
+import {requireMember,makeDb,downloads,getScanner} from "./core.js?v=202612192339";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const fmt=(n,d=2)=>Number(n).toLocaleString("en-AU",{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -649,7 +649,31 @@ $("#conList").onclick=async e=>{const b=e.target.closest("button");if(!b)return;
 /* totals */
 const wavg=(rows,k)=>{const r=rows.filter(d=>d[k]!=null),w=r.reduce((a,d)=>a+cleanT(d),0);return w?r.reduce((a,d)=>a+d[k]*cleanT(d),0)/w:null};
 const totOuts=()=>totNgr==="__none"?O.filter(o=>!o.ngr):totNgr?O.filter(o=>o.ngr===totNgr):O;
-function renderTot(){
+/* pie charts at the top of Totals */
+const CROPCOL={Wheat:"#5b9e3c",Canola:"#e8b800",Barley:"#3f86cf","Faba Beans":"#8e63bf"},XCOL=["#c0603a","#4aa3a0","#a0a0a0","#7a5c3e"];
+const colOf=(c,i)=>CROPCOL[c]||XCOL[i%XCOL.length];
+function pieSvg(parts,size){const tot=parts.reduce((a,p)=>a+p.v,0),r=size/2;if(!(tot>0))return "";let a0=-Math.PI/2;
+  const segs=parts.filter(p=>p.v>0).map(p=>{const f=p.v/tot;if(f>0.9999)return `<circle cx="${r}" cy="${r}" r="${r-1}" fill="${p.c}"/>`;const a1=a0+f*2*Math.PI,x0=r+(r-1)*Math.cos(a0),y0=r+(r-1)*Math.sin(a0),x1=r+(r-1)*Math.cos(a1),y1=r+(r-1)*Math.sin(a1);
+    const d=`M${r},${r} L${x0.toFixed(2)},${y0.toFixed(2)} A${r-1},${r-1} 0 ${f>0.5?1:0} 1 ${x1.toFixed(2)},${y1.toFixed(2)} Z`;a0=a1;return `<path d="${d}" fill="${p.c}" stroke="var(--card,#fff)" stroke-width="1.5"/>`}).join("");
+  return `<svg viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" role="img">${segs}</svg>`}
+function pieBlock(title,parts,unit,dp,size){const tot=parts.reduce((a,p)=>a+p.v,0);if(!(tot>0))return "";
+  return `<div style="flex:1 1 220px;min-width:200px"><div style="font-weight:800;margin-bottom:6px">${title}</div><div style="display:flex;gap:12px;align-items:center">${pieSvg(parts,size)}
+   <div style="display:grid;gap:3px;font-size:14px">${parts.filter(p=>p.v>0).map(p=>`<div><span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:${p.c};vertical-align:-1px;margin-right:5px"></span><b>${esc(p.l)}</b> ${fmt(p.v,dp)} ${unit} <span class="mut">${Math.round(p.v/tot*100)}%</span></div>`).join("")}</div></div></div>`}
+function renderPies(){const box=$("#pieTot");if(!box)return;const rows=totRows(),outs=totOuts();if(!rows.length){box.innerHTML="";return}
+  const crops=[...new Set(rows.map(d=>d.crop).filter(Boolean))].sort((a,b)=>(CROPS.indexOf(a)+1||99)-(CROPS.indexOf(b)+1||99)||a.localeCompare(b));
+  const tByCrop=crops.map((c,i)=>({l:c,c:colOf(c,i),v:rows.filter(d=>d.crop===c).reduce((a,d)=>a+cleanT(d),0)}));
+  const yr=rows.map(d=>String(d.date||"")).sort().pop().slice(0,4)||yrOf(today()),ha={};
+  padList().forEach(pd=>{const h=haOf(pd);if(!h)return;const c=padCrop(pd,yr+"-06-30");if(c)ha[c]=(ha[c]||0)+h});
+  const hCrops=[...new Set([...crops,...Object.keys(ha)])],haParts=hCrops.map((c,i)=>({l:c,c:colOf(c,crops.includes(c)?crops.indexOf(c):i),v:ha[c]||0}));
+  let sold="";if(owner()){sold=crops.map((c,i)=>{const r=rows.filter(d=>d.crop===c),har=r.reduce((a,d)=>a+cleanT(d),0),
+      s1=r.filter(d=>!onFarm(d)&&saleOf(d)==="sold").reduce((a,d)=>a+cleanT(d),0),o=outs.filter(x=>x.crop===c),
+      s2=o.filter(x=>!isMove(x)&&saleOf(x)==="sold").reduce((a,x)=>a+cleanT(x),0),fed=o.filter(x=>x.kind==="feed").reduce((a,x)=>a+(Number(x.t)||0),0),
+      sd=s1+s2,un=Math.max(har-sd-fed,0);
+      return `<div style="flex:1 1 150px;min-width:140px;text-align:center"><div style="font-weight:700">${esc(c)}</div>${pieSvg([{v:sd,c:"#2e7d32"},{v:un,c:"#e09b1a"},{v:fed,c:"#9e9e9e"}],96)}
+        <div style="font-size:13px"><span style="color:#2e7d32;font-weight:700">Sold ${fmt(sd,1)} t</span><br><span style="color:#b26a00;font-weight:700">Unsold ${fmt(un,1)} t</span>${fed>0.005?`<br><span class="mut">Fed / used ${fmt(fed,1)} t</span>`:""}<br><span class="mut">${har?Math.round(sd/har*100):0}% sold</span></div></div>`}).join("")}
+  box.innerHTML=`<div class="card"><div style="display:flex;flex-wrap:wrap;gap:18px">${pieBlock("Tonnes by grain",tByCrop,"t",1,120)}${pieBlock(`Hectares by grain (${yr})`,haParts,"ha",1,120)||`<div class="mut" style="flex:1 1 220px">Hectares by grain: add paddock areas and crops in Totals → Paddocks to see this.</div>`}</div>
+    ${sold?`<div style="font-weight:800;margin:14px 0 6px">Sold v unsold</div><div style="display:flex;flex-wrap:wrap;gap:12px">${sold}</div>`:""}</div>`}
+function renderTot(){renderPies();
   const D=[...totRows(),...totOuts().flatMap(o=>[o.kind==="transfer"?{...o,store:o.toStore,site:o.toSite,_xfer:true}:o.kind==="feed"?{...o,store:"Used on farm",site:o.dest||"Stock feed",_xfer:true}:{...o,store:"Receival site",site:o.dest||"(site not set)",_out:true},{crop:o.crop,store:o.store,site:o.site,t:-o.t,_neg:true}])];
   $("#totals").innerHTML=[...new Set(D.map(d=>d.crop))].map(cr=>{const rows=D.filter(d=>d.crop===cr),g={};
    rows.forEach(d=>{const k=d.store+"|"+(d.site||"");(g[k]=g[k]||[]).push(d)});const nl=r=>r.filter(d=>!d._neg&&!d._xfer).length;

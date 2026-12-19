@@ -115,3 +115,14 @@ dialog form { padding: 20px; }
 .dbar i{position:absolute;left:0;bottom:2px;height:4px;border-radius:2px}
 .dbar::after{content:"";position:absolute;left:0;right:0;bottom:2px;height:4px;border-radius:2px;background:rgba(0,0,0,.08);z-index:-1}
 table.rt{width:100%;border-collapse:collapse;font-size:.92rem}table.rt th,table.rt td{padding:6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}table.rt .r{text-align:right;font-variant-numeric:tabular-nums}
+
+/* home page 7-day forecast */
+.wxcard{margin-bottom:12px}
+.wxt{border-collapse:collapse;width:100%;margin-top:6px;font-size:13px;table-layout:fixed}
+.wxt th,.wxt td{text-align:center;padding:5px 1px;border-bottom:1px solid rgba(128,128,128,.18)}
+.wxt th:first-child{text-align:left;font-size:12px;width:44px;padding-right:2px}
+@media(min-width:700px){.wxt{font-size:15px}.wxt th:first-child{width:80px}}
+.wxt .wxd{font-weight:800}
+.wxt .wxr{color:#1565c0;font-weight:700}
+.wxm{padding:6px 10px;border-radius:999px;border:1px solid rgba(128,128,128,.4);background:transparent;color:inherit;font-size:13px;min-height:0}
+.wxm.on{background:#1565c0;color:#fff;border-color:#1565c0}

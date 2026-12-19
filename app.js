@@ -1,8 +1,8 @@
 // Gunnadoo Command Centre — main app.
 // Uses Firebase Auth (logins) + Cloud Firestore (data). No build step needed.
-import { firebaseConfig, OWNER_EMAILS, OWNER_NAMES } from "./firebase-config.js?v=202612192339";
+import { firebaseConfig, OWNER_EMAILS, OWNER_NAMES } from "./firebase-config.js?v=202612192359";
 // Auto-update: if a newer version of the site has been published, reload once to get it.
-const BUILD = "202612192339";
+const BUILD = "202612192359";
 (async () => {
   try {
     if (navigator.onLine === false) return;
@@ -22,7 +22,7 @@ import {
   query, where, orderBy, serverTimestamp, writeBatch
 } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 
-import { loadFarm, grain, workshop, spray, today } from "./farmdata.js?v=202612192339";
+import { loadFarm, grain, workshop, spray, today } from "./farmdata.js?v=202612192359";
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 let db, memOnly = false;
@@ -197,10 +197,64 @@ function route() {
 }
 
 // ---------- home ----------
+
+/* ---------- 7-day forecast on the home page (Open-Meteo, free, no key) ---------- */
+const WX_MODELS = [["best_match", "Best"], ["bom_access_global", "BOM"], ["ecmwf_ifs025", "ECMWF"], ["gfs_seamless", "GFS (US)"], ["icon_seamless", "ICON (DE)"], ["ukmo_seamless", "UK Met"]];
+const WX_ICON = (c) => c == null ? "" : c === 0 ? "☀️" : c <= 2 ? "🌤️" : c === 3 ? "☁️" : c <= 48 ? "🌫️" : c <= 57 ? "🌦️" : c <= 67 ? "🌧️" : c <= 77 ? "🌨️" : c <= 82 ? "🌦️" : c <= 86 ? "🌨️" : "⛈️";
+const WX_DIRS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+const wxDir = (d) => d == null ? "" : WX_DIRS[Math.round(((d % 360) + 360) % 360 / 22.5) % 16];
+let wxModel = (() => { try { return localStorage.getItem("gc_wxmodel") || "best_match"; } catch (e) { return "best_match"; } })();
+let WX = null;
+async function wxLoc() {
+  try { const s = await getOne("spray_settings", "main"); const la = Number(s && s.lat), lo = Number(s && s.lon); if (la && lo) return { la, lo, name: "the farm" }; } catch (e) {}
+  return { la: -35.667, lo: 147.038, name: "Culcairn" };
+}
+async function wxFetch(loc, model, full) {
+  const daily = full ? "weather_code,temperature_2m_max,temperature_2m_min,wind_speed_10m_max,wind_gusts_10m_max,wind_direction_10m_dominant,precipitation_probability_max,precipitation_sum" : "precipitation_sum";
+  const u = `https://api.open-meteo.com/v1/forecast?latitude=${loc.la}&longitude=${loc.lo}&daily=${daily}&forecast_days=7&timezone=Australia%2FSydney&wind_speed_unit=kmh${model === "best_match" ? "" : "&models=" + model}`;
+  const r = await fetch(u); if (!r.ok) throw new Error("HTTP " + r.status); const j = await r.json();
+  if (!j.daily || !j.daily.time) throw new Error("no data"); return j.daily;
+}
+async function renderForecast() {
+  const box = document.getElementById("wxCard"); if (!box) return;
+  let cached = null; try { cached = JSON.parse(localStorage.getItem("gc_wx") || "null"); } catch (e) {}
+  if (cached && Date.now() - cached.at < 30 * 60e3) { WX = cached; drawForecast(); return; }
+  if (cached) { WX = cached; drawForecast(true); } else box.innerHTML = `<div class="card muted">🌦️ Getting the 7-day forecast…</div>`;
+  try {
+    const loc = await wxLoc(), main = await wxFetch(loc, "best_match", true), rain = { best_match: main.precipitation_sum };
+    await Promise.all(WX_MODELS.slice(1).map(async ([m]) => { try { const d = await wxFetch(loc, m, false); if (d.precipitation_sum && d.precipitation_sum.some((v) => v != null)) rain[m] = d.precipitation_sum; } catch (e) {} }));
+    WX = { at: Date.now(), loc, main, rain }; try { localStorage.setItem("gc_wx", JSON.stringify(WX)); } catch (e) {}
+    drawForecast();
+  } catch (e) { if (!cached) box.innerHTML = `<div class="card muted">🌦️ Couldn't get the forecast right now${navigator.onLine === false ? " (offline)" : ""}.</div>`; }
+}
+function drawForecast(old) {
+  const box = document.getElementById("wxCard"); if (!box || !WX) return;
+  const d = WX.main, avail = WX_MODELS.filter(([m]) => WX.rain[m]); if (!WX.rain[wxModel] && wxModel !== "all") wxModel = "best_match";
+  const f1 = (v) => v == null ? "–" : (Math.round(v * 10) / 10).toString();
+  const day = (t, i) => i === 0 ? "Today" : new Date(t + "T12:00:00").toLocaleDateString("en-AU", { weekday: "short" });
+  const rainRow = (arr) => arr ? arr.map((v) => `<td class="wxr">${v == null ? "–" : v < 0.05 ? "0" : f1(v)}</td>`).join("") : "";
+  const cols = d.time.map((t, i) => `<td><div class="wxd">${day(t, i)}</div><div class="muted" style="font-size:12px">${new Date(t + "T12:00:00").getDate()}/${new Date(t + "T12:00:00").getMonth() + 1}</div><div style="font-size:20px">${WX_ICON(d.weather_code && d.weather_code[i])}</div></td>`).join("");
+  const row = (label, f) => `<tr><th>${label}</th>${d.time.map((t, i) => `<td>${f(i)}</td>`).join("")}</tr>`;
+  const sel = wxModel === "all" ? WX_MODELS.filter(([m]) => WX.rain[m]) : [[wxModel, (WX_MODELS.find(([m]) => m === wxModel) || [, "Best"])[1]]];
+  box.innerHTML = `<div class="card wxcard">
+    <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:baseline"><b style="font-size:1.1rem">🌦️ 7-day forecast${WX.loc && WX.loc.name ? " · " + esc(WX.loc.name) : ""}</b><span class="muted" style="font-size:12px">${old ? "updating… " : ""}updated ${new Date(WX.at).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" })}</span></div>
+    <div style="overflow-x:auto"><table class="wxt"><tr><th></th>${cols}</tr>
+    ${row("Max", (i) => `<b style="color:#c0392b">${d.temperature_2m_max[i] != null ? Math.round(d.temperature_2m_max[i]) + "°" : "–"}</b>`)}
+    ${row("Min", (i) => `<b style="color:#1565c0">${d.temperature_2m_min[i] != null ? Math.round(d.temperature_2m_min[i]) + "°" : "–"}</b>`)}
+    ${row("Wind<div class=\"muted\" style=\"font-size:10px;font-weight:400\">km/h</div>", (i) => `${d.wind_speed_10m_max[i] != null ? Math.round(d.wind_speed_10m_max[i]) : "–"}${d.wind_gusts_10m_max && d.wind_gusts_10m_max[i] != null ? `<div class="muted" style="font-size:11px">g ${Math.round(d.wind_gusts_10m_max[i])}</div>` : ""}`)}
+    ${row("Dir", (i) => { const dg = d.wind_direction_10m_dominant[i]; return dg == null ? "–" : `<span style="display:inline-block;transform:rotate(${dg + 180}deg)">⬆</span><div style="font-size:11px">${wxDir(dg)}</div>`; })}
+    ${row("Rain %", (i) => { const p = d.precipitation_probability_max && d.precipitation_probability_max[i]; return p == null ? "–" : `<b style="color:${p >= 60 ? "#1565c0" : p >= 30 ? "#4a8fd6" : "inherit"}">${p}%</b>`; })}
+    ${sel.map(([m, l]) => `<tr><th>mm<div class="muted" style="font-size:10px;font-weight:400">${esc(l)}</div></th>${rainRow(WX.rain[m])}</tr>`).join("")}
+    </table></div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px"><span class="muted" style="font-size:13px">Rain model:</span>${avail.map(([m, l]) => `<button type="button" class="wxm${m === wxModel ? " on" : ""}" data-wxm="${m}">${esc(l)}</button>`).join("")}${avail.length > 1 ? `<button type="button" class="wxm${wxModel === "all" ? " on" : ""}" data-wxm="all">Compare all</button>` : ""}</div>
+    <div class="muted" style="font-size:11px;margin-top:4px">Forecast from Open-Meteo. "Best" picks the most suitable model for the farm; BOM is the Bureau's ACCESS-G model.</div></div>`;
+  box.querySelectorAll("[data-wxm]").forEach((b) => b.onclick = () => { wxModel = b.dataset.wxm; try { localStorage.setItem("gc_wxmodel", wxModel); } catch (e) {} drawForecast(); });
+}
 async function renderHome() {
   app.innerHTML = `<h1>G'day ${esc(me.name)}</h1><p class="muted">Everything for running Gunnadoo Grain, in one spot.</p>
-    <div id="bkNudge"></div><div id="dash"></div>
+    <div id="wxCard"></div><div id="bkNudge"></div><div id="dash"></div>
     <h2>Farm apps</h2><div class="tiles" id="tiles"></div><div id="dashGrain"></div>`;
+  renderForecast();
   if (isAdmin()) lastBackup().then((b) => {
     const days = b ? Math.floor((Date.now() - b.at) / 864e5) : null;
     if (days != null && days < 30) return;

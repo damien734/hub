@@ -76,6 +76,11 @@ button.danger{color:var(--bad);border-color:var(--bad)}
 .dt{display:inline-block;padding:2px 8px;border-radius:12px;font-weight:700}
 .ok{background:#d8f0dc;color:#1b5e20}.mid{background:var(--warn-soft);color:var(--warn)}.no{background:var(--bad-soft);color:var(--bad)}
 .rec{border:1px solid var(--line);border-radius:var(--r);background:var(--panel);padding:12px;display:grid;gap:4px}
+.rec .rdate{font-size:1.15rem;font-weight:800;color:#fff;background:#2e7d32;margin:-12px -12px 4px;padding:8px 12px;border-radius:var(--r) var(--r) 0 0}
+.ujob{border-top:1px solid var(--line);padding:8px 0;display:grid;gap:2px}.ujob .d{font-weight:800;font-size:1.05rem;color:#2e7d32}
+details.upad{border:1px solid var(--line);border-radius:var(--r);background:var(--panel);margin-bottom:8px}details.upad>summary{padding:12px;cursor:pointer;display:flex;justify-content:space-between;gap:8px;align-items:center;font-size:1.05rem;list-style:none}
+details.upad>summary::-webkit-details-marker{display:none}details.upad>summary::after{content:"▸";margin-left:6px}details.upad[open]>summary::after{content:"▾"}details.upad .ubody{padding:0 12px 10px}
+.ufarm{font-weight:800;margin:14px 2px 6px;font-size:1.05rem}
 .rec .top{display:flex;justify-content:space-between;gap:8px;align-items:baseline;flex-wrap:wrap}
 .whp{border-left:6px solid var(--bad);background:var(--bad-soft);border-radius:8px;padding:10px 12px}
 .whp b{color:var(--bad)}
@@ -149,7 +154,6 @@ dialog .in{padding:16px;display:grid;gap:10px;max-height:85vh;overflow:auto}
    <div class="hide" id="spFields">
     <input id="f_tank"><input id="f_nozzle"><select id="f_drop"><option value="">—</option><option>Fine</option><option>Medium</option><option>Coarse</option><option>Very coarse</option><option>Extremely coarse</option><option>Ultra coarse</option></select><input id="f_bar"><input id="f_speed"><input id="f_boom">
    </div>
-  </div>
   </div>
 
   <div class="card">
@@ -247,8 +251,8 @@ dialog .in{padding:16px;display:grid;gap:10px;max-height:85vh;overflow:auto}
 <datalist id="nozzleList"></datalist><datalist id="opList"></datalist>
 
 <script type="module">
-import {requireMember,makeDb,getScanner} from "./core.js?v=202612191955";
-import {scanChemLabel,showLabelPhoto,WHP_SHAPE,WHP_RULES} from "./chemlabel.js?v=202612191955";
+import {requireMember,makeDb,getScanner} from "./core.js?v=202612192028";
+import {scanChemLabel,showLabelPhoto,WHP_SHAPE,WHP_RULES} from "./chemlabel.js?v=202612192028";
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const num=v=>{if(v==null||v==="")return null;const n=Number(String(v).replace(/,/g,""));return isFinite(n)?n:null};
@@ -279,7 +283,7 @@ $$(".adm").forEach(x=>x.classList.toggle("hide",!isAdm));
 db=makeDb("spray_");G=makeDb("grain_");CH=makeDb("chem_");
 DIRS.forEach(d=>{$("#w_wd").insertAdjacentHTML("beforeend",`<option>${d}</option>`)});
 
-function go(t){$$(".tabs button").forEach(b=>b.classList.toggle("on",b.dataset.tab===t));$$(".tabp").forEach(s=>s.classList.toggle("hide",s.id!=="t-"+t));if(t==="list")renderList();if(t==="use")renderUse();if(t==="set")fillSet();window.scrollTo(0,0)}
+function go(t){$("#whpBox").classList.toggle("hide",t!=="new");$$(".tabs button").forEach(b=>b.classList.toggle("on",b.dataset.tab===t));$$(".tabp").forEach(s=>s.classList.toggle("hide",s.id!=="t-"+t));if(t==="list")renderList();if(t==="use")renderUse();if(t==="set")fillSet();window.scrollTo(0,0)}
 $$(".tabs button").forEach(b=>b.onclick=()=>go(b.dataset.tab));
 
 /* ---------- paddocks (shared with the Grain Tracker) ---------- */
@@ -504,12 +508,10 @@ function filtered(){const pd=$("#l_pad").value,f=$("#l_from").value,t=$("#l_to")
   return JOBS.filter(j=>(!pd||(j.paddocks||[]).includes(pd))&&(!f||j.date>=f)&&(!t||j.date<=t)).sort((a,b)=>(b.date||"").localeCompare(a.date||"")||(b.start||"").localeCompare(a.start||""))}
 const late=j=>j.createdAt&&j.date&&(j.createdAt-new Date(j.date+"T"+(j.end||j.start||"00:00")).getTime())>48*3600e3;
 function recHtml(j){const dt=deltaT(j.wx?.t,j.wx?.rh),c=isAdm?jobCost(j):null,mine=j.by===me.uid,canEd=isAdm||(canWork&&mine);
-  return `<div class="rec"><div class="top"><h3>${esc((j.paddocks||[]).join(", ")||"?")}</h3><span class="muted">${dfmt(j.date)} ${esc(j.start||"")}${j.end?"–"+esc(j.end):""}</span></div>
+  return `<div class="rec"><div class="rdate">📅 ${dfmt(j.date)}${j.start?` <span style="font-weight:600;opacity:.85">${esc(j.start)}</span>`:""}</div><div class="top"><h3>${esc((j.paddocks||[]).join(", ")||(j.target||"?"))}</h3></div>
    <div>${esc(j.situation||"")}${j.crop?" · "+esc(j.crop):""}${j.stage?" ("+esc(j.stage)+")":""}${j.areaHa?` · <b>${fmt(j.areaHa,1)} ha</b>`:""}${j.target?" · for "+esc(j.target):""}</div>
    <div>${(j.products||[]).map(p=>{const h=haRate(p,j.water);return `<b>${esc(p.name)}</b> ${rateLbl(p)}${j.areaHa&&h.r!=null?` (${qu(h.r*j.areaHa,h.u)})`:""}`}).join(" + ")}${j.water?` · ${fmt(j.water,0)} L/ha water`:""}</div>
-   <div class="muted">${j.wx?.ws!=null?`Wind ${fmt(j.wx.ws,0)} km/h ${esc(j.wx.wd||"")}`:""}${j.wx?.t!=null?` · ${fmt(j.wx.t,1)}°C`:""}${j.wx?.rh!=null?` · ${fmt(j.wx.rh,0)}% RH`:""}${dt!=null?` · Delta T <span class="dt ${dtClass(dt)}">${fmt(dt,1)}</span>`:""}${j.droplet?` · ${esc(j.droplet)}`:""}${j.nozzle?` · ${esc(j.nozzle)}`:""}</div>
-   ${j.whp&&(j.whp.harvest||j.whp.graze)?`<div>${j.whp.harvest?`🌾 Harvest from ${dfmt(addDays(j.date,j.whp.harvest))}`:""}${j.whp.graze?` · 🐑 Graze from ${dfmt(addDays(j.date,j.whp.graze))}`:""}</div>`:""}
-   <div class="muted">Sprayed by ${esc(j.operator||"?")}${j.sprayer?" · "+esc(j.sprayer):""} · entered by ${esc(j.byName||"?")}${late(j)?` <span class="dt mid">entered after 48 hrs</span>`:""}</div>
+   ${j.notes?`<div class="muted" style="white-space:pre-line">📝 ${esc(j.notes)}</div>`:""}
    ${c?`<div><b>Chemical cost ${money(c.t)}</b>${j.areaHa?` · ${money(c.t/j.areaHa)}/ha`:""}${c.miss?` <span class="muted">(${c.miss} with no price in Chemical Costs)</span>`:""}</div>`:""}
    <div class="row">${canEd?`<button class="small" data-edit="${j.id}">Edit</button>`:""}<button class="small" data-pdf="${j.id}">⬇ PDF</button>${isAdm?`<button class="small danger" data-delj="${j.id}">Delete</button>`:""}</div></div>`}
 function renderList(){const pads=padList(),cur=$("#l_pad").value;$("#l_pad").innerHTML=`<option value="">All paddocks</option>`+pads.map(p=>`<option${p===cur?" selected":""}>${esc(p)}</option>`).join("");
@@ -530,13 +532,22 @@ function renderUse(){const ys=[...new Set(JOBS.map(j=>(j.date||"").slice(0,4)).f
   $("#u_year").innerHTML=(ys.length?ys:[cur]).map(y=>`<option${y===cur?" selected":""}>${y}</option>`).join("");
   const js=JOBS.filter(j=>(j.date||"").startsWith(cur)),by=$("#u_by").value;
   if(!js.length){$("#useOut").innerHTML=`<div class="card muted">No spray records for ${esc(cur)}.</div>`;return}
-  if(by==="pad"){const m={};js.forEach(j=>{const ps=j.paddocks||[],tot=ps.reduce((a,p)=>a+(num(PA[p])||0),0);ps.forEach(p=>{const share=j.padHa&&j.areaHa&&num(j.padHa[p])!=null?num(j.padHa[p])/j.areaHa:tot&&PA[p]?(num(PA[p])/tot):1/ps.length,x=m[p]=m[p]||{n:0,ha:0,cost:0,miss:0,prods:{}};x.n++;x.ha+=(j.areaHa||0)*share;
-      (j.products||[]).forEach(pr=>{const h=haRate(pr,j.water),q=(h.r||0)*(j.areaHa||0)*share,k=pr.name+"|"+h.u;x.prods[k]=(x.prods[k]||0)+q});if(isAdm){const c=jobCost(j);x.cost+=c.t*share;x.miss+=c.miss}})});
-    $("#useOut").innerHTML=`<div class="card tscroll"><table><tr><th>Paddock</th><th class="r">Sprays</th><th>Chemicals used</th>${isAdm?`<th class="r">Cost</th><th class="r">$/ha</th>`:""}</tr>${Object.entries(m).sort((a,b)=>a[0].localeCompare(b[0],undefined,{numeric:true})).map(([p,x])=>`<tr><td><b>${esc(p)}</b>${PA[p]?`<div class="muted">${fmt(PA[p],0)} ha</div>`:""}</td><td class="r">${x.n}</td><td>${Object.entries(x.prods).map(([k,q])=>`${esc(k.split("|")[0])} ${qu(q,k.split("|")[1])}`).join("<br>")}</td>${isAdm?`<td class="r num">${money(x.cost)}${x.miss?" +":""}</td><td class="r num">${PA[p]?money(x.cost/num(PA[p])):"—"}</td>`:""}</tr>`).join("")}</table></div>`}
+  if(by==="pad"){const m={};js.forEach(j=>{const ps=j.paddocks||[],tot=ps.reduce((a,p)=>a+(num(PA[p])||0),0);ps.forEach(p=>{const share=j.padHa&&j.areaHa&&num(j.padHa[p])!=null?num(j.padHa[p])/j.areaHa:tot&&PA[p]?(num(PA[p])/tot):1/ps.length,x=m[p]=m[p]||{n:0,ha:0,cost:0,miss:0,jobs:[]};x.n++;x.ha+=(j.areaHa||0)*share;
+      const c=isAdm?jobCost(j):null;if(c){x.cost+=c.t*share;x.miss+=c.miss}x.jobs.push({j,share,ha:(j.areaHa||0)*share,cost:c?c.t*share:null,miss:c?c.miss:0})})});
+    const fo=FM.map(f=>f.name),groups={};Object.keys(m).forEach(p=>{const f=pfarm(p);(groups[f&&fo.includes(f)?f:""]=groups[f&&fo.includes(f)?f:""]||[]).push(p)});
+    const order=[...fo.filter(f=>groups[f]),...(groups[""]?[""]:[])];
+    const jobHtml=(o)=>{const j=o.j;return `<div class="ujob"><div class="d">📅 ${dfmt(j.date)}</div>
+      <div>${o.ha?`<b>${fmt(o.ha,2)} ha</b> sprayed`:""}${j.crop?" · "+esc(j.crop):""}${j.water?` · ${fmt(j.water,0)} L/ha water`:""}${j.target?" · for "+esc(j.target):""}</div>
+      <div>${(j.products||[]).map(pr=>{const h=haRate(pr,j.water);return `<b>${esc(pr.name)}</b> ${rateLbl(pr)}${o.ha&&h.r!=null?` = ${qu(h.r*o.ha,h.u)}`:""}`}).join("<br>")||"—"}</div>
+      ${isAdm&&o.cost!=null?`<div>Cost <b>${money(o.cost)}</b>${o.ha?` · ${money(o.cost/o.ha)}/ha`:""}${o.miss?` <span class="muted">(${o.miss} with no price)</span>`:""}</div>`:""}
+      ${j.notes?`<div class="muted" style="white-space:pre-line;font-size:.9rem">📝 ${esc(j.notes)}</div>`:""}</div>`};
+    $("#useOut").innerHTML=order.map(f=>`${order.length>1||f?`<div class="ufarm">${f?"🏡 "+esc(f):"Other paddocks"}</div>`:""}${groups[f].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})).map(p=>{const x=m[p];x.jobs.sort((a,b)=>(a.j.date||"").localeCompare(b.j.date||""));
+      return `<details class="upad" data-up="${esc(p)}"${useOpen.has(p)?" open":""}><summary><span><b>${esc(p)}</b>${PA[p]?` <span class="muted">${fmt(PA[p],0)} ha</span>`:""}</span><span class="muted" style="font-size:.9rem">${x.n} spray${x.n!==1?"s":""}${isAdm?` · ${money(x.cost)}${PA[p]?` · ${money(x.cost/num(PA[p]))}/ha`:""}${x.miss?" +":""}`:""}</span></summary><div class="ubody">${x.jobs.map(jobHtml).join("")}</div></details>`}).join("")}`).join("")}
   else{const m={};js.forEach(j=>(j.products||[]).forEach(pr=>{const h=haRate(pr,j.water),k=pr.name+"|"+h.u,x=m[k]=m[k]||{q:0,ha:0,cost:null,id:pr.productId};x.q+=(h.r||0)*(j.areaHa||0);x.ha+=j.areaHa||0}));
     Object.entries(m).forEach(([k,x])=>{const up=isAdm?unitPrice(x.id):null;x.cost=up!=null?up*toBase(x.q,k.split("|")[1]):null});
     $("#useOut").innerHTML=`<div class="card tscroll"><table><tr><th>Chemical</th><th class="r">Total used</th><th class="r">Hectares</th>${isAdm?`<th class="r">Cost</th>`:""}</tr>${Object.entries(m).sort((a,b)=>a[0].localeCompare(b[0])).map(([k,x])=>`<tr><td><b>${esc(k.split("|")[0])}</b></td><td class="r num">${qu(x.q,k.split("|")[1])}</td><td class="r num">${fmt(x.ha,0)}</td>${isAdm?`<td class="r num">${x.cost!=null?money(x.cost):"—"}</td>`:""}</tr>`).join("")}</table></div>`}}
 ["#u_year","#u_by"].forEach(s=>$(s).addEventListener("change",renderUse));
+const useOpen=new Set();$("#useOut").addEventListener("toggle",e=>{const d=e.target.closest&&e.target.closest("details[data-up]");if(d)d.open?useOpen.add(d.dataset.up):useOpen.delete(d.dataset.up)},true);
 
 /* ---------- sprayers: set up once in Setup, picked from a list on the record ---------- */
 const SP_DEF={tank:6200};

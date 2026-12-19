@@ -101,7 +101,7 @@ dialog .in{padding:16px;display:grid;gap:10px;max-height:85vh;overflow:auto}
   <div class="muted" id="sub">Spray records for every paddock: what, where, how much, the weather and who sprayed.</div>
  </header>
  <div id="whpBox"></div>
- <nav class="tabs"><button data-tab="new" class="on">➕ New</button><button data-tab="list">📋 Records</button><button data-tab="use">📊 Use</button><button data-tab="set" class="adm hide">⚙️ Setup</button></nav>
+ <nav class="tabs"><button data-tab="use">🗺️ Paddocks</button><button data-tab="list">📋 Records</button><button data-tab="new" class="on">➕ New</button><button data-tab="set" class="adm hide">⚙️ Setup</button></nav>
 
  <!-- ================= NEW / EDIT ================= -->
  <section id="t-new" class="tabp">
@@ -251,8 +251,8 @@ dialog .in{padding:16px;display:grid;gap:10px;max-height:85vh;overflow:auto}
 <datalist id="nozzleList"></datalist><datalist id="opList"></datalist>
 
 <script type="module">
-import {requireMember,makeDb,getScanner} from "./core.js?v=202612192028";
-import {scanChemLabel,showLabelPhoto,WHP_SHAPE,WHP_RULES} from "./chemlabel.js?v=202612192028";
+import {requireMember,makeDb,getScanner} from "./core.js?v=202612192336";
+import {scanChemLabel,showLabelPhoto,WHP_SHAPE,WHP_RULES} from "./chemlabel.js?v=202612192336";
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const num=v=>{if(v==null||v==="")return null;const n=Number(String(v).replace(/,/g,""));return isFinite(n)?n:null};
@@ -538,7 +538,8 @@ function renderUse(){const ys=[...new Set(JOBS.map(j=>(j.date||"").slice(0,4)).f
     const order=[...fo.filter(f=>groups[f]),...(groups[""]?[""]:[])];
     const jobHtml=(o)=>{const j=o.j;return `<div class="ujob"><div class="d">📅 ${dfmt(j.date)}</div>
       <div>${o.ha?`<b>${fmt(o.ha,2)} ha</b> sprayed`:""}${j.crop?" · "+esc(j.crop):""}${j.water?` · ${fmt(j.water,0)} L/ha water`:""}${j.target?" · for "+esc(j.target):""}</div>
-      <div>${(j.products||[]).map(pr=>{const h=haRate(pr,j.water);return `<b>${esc(pr.name)}</b> ${rateLbl(pr)}${o.ha&&h.r!=null?` = ${qu(h.r*o.ha,h.u)}`:""}`}).join("<br>")||"—"}</div>
+      <div>${(j.products||[]).map(pr=>{const h=haRate(pr,j.water);const up=isAdm?unitPrice(pr.productId):null,ph=up!=null&&h.r!=null?up*toBase(h.r,h.u):null;
+        return `<b>${esc(pr.name)}</b> ${rateLbl(pr)}${o.ha&&h.r!=null?` = ${qu(h.r*o.ha,h.u)}`:""}${isAdm?(ph!=null?` · <b>${money(ph)}/ha</b>`:` · <span class="muted">no price</span>`):""}`}).join("<br>")||"—"}</div>
       ${isAdm&&o.cost!=null?`<div>Cost <b>${money(o.cost)}</b>${o.ha?` · ${money(o.cost/o.ha)}/ha`:""}${o.miss?` <span class="muted">(${o.miss} with no price)</span>`:""}</div>`:""}
       ${j.notes?`<div class="muted" style="white-space:pre-line;font-size:.9rem">📝 ${esc(j.notes)}</div>`:""}</div>`};
     $("#useOut").innerHTML=order.map(f=>`${order.length>1||f?`<div class="ufarm">${f?"🏡 "+esc(f):"Other paddocks"}</div>`:""}${groups[f].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})).map(p=>{const x=m[p];x.jobs.sort((a,b)=>(a.j.date||"").localeCompare(b.j.date||""));

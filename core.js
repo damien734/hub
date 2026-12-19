@@ -1,7 +1,7 @@
 // Shared login + database helpers for the app pages (grain.html, chemicals.html).
-import { firebaseConfig, OWNER_EMAILS, OWNER_NAMES, RECAPTCHA_SITE_KEY } from "./firebase-config.js?v=202612181318";
+import { firebaseConfig, OWNER_EMAILS, OWNER_NAMES, RECAPTCHA_SITE_KEY } from "./firebase-config.js?v=202612191955";
 // Auto-update: if a newer version of the site has been published, reload once to get it.
-const BUILD = "202612181318";
+const BUILD = "202612191955";
 (async () => {
   try {
     if (navigator.onLine === false) return;
@@ -14,7 +14,7 @@ const BUILD = "202612181318";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
 import {
-  getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
+  getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache, terminate, clearIndexedDbPersistence,
   doc, getDoc, setDoc, updateDoc, deleteDoc, collection, onSnapshot
 } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 
@@ -33,8 +33,10 @@ if (RECAPTCHA_SITE_KEY) {
 const auth = getAuth(fb);
 // Offline: keep a copy of the data on the phone and queue changes made with no signal.
 // Queued changes survive closing the app and are sent when the signal comes back.
-let fs;
-try { fs = initializeFirestore(fb, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) }); }
+// If the phone/iPad's offline storage got stuck before (see stallCheck), this device runs without it.
+let fs, memOnly = false;
+try { memOnly = localStorage.getItem("gc_memcache") === "1"; } catch (e) {}
+try { fs = initializeFirestore(fb, { localCache: memOnly ? memoryLocalCache() : persistentLocalCache({ tabManager: persistentMultipleTabManager() }) }); }
 catch (e) { console.warn("Offline storage unavailable", e); fs = getFirestore(fb); }
 registerOffline();
 
@@ -87,10 +89,44 @@ function track(p) {
   // resolve the caller once the change is on the phone, or straight away if the server answers first
   return Promise.race([p, new Promise((ok) => setTimeout(() => { told = true; ok(); }, navigator.onLine === false ? 50 : 1500))]);
 }
-addEventListener("beforeunload", (e) => { if (pending) { e.preventDefault(); e.returnValue = ""; } });
+// Queued changes are kept in the offline storage and survive closing the app, so only warn when
+// running without it (on iPad, Safari's "leave page?" box could hang the app).
+addEventListener("beforeunload", (e) => { if (pending && memOnly && navigator.onLine === false) { e.preventDefault(); e.returnValue = ""; } });
+
+// Stall check: if no data at all has arrived 12 s after an app starts listening, the offline storage
+// is usually stuck (a sleeping Command Centre tab in the background, or Safari's storage gone bad).
+let gotData = false, stallTimer = null, lastErr = "";
+function stallCheck() {
+  if (stallTimer || gotData) return;
+  stallTimer = setTimeout(() => { if (!gotData) stallBanner(); }, 12000);
+}
+function dataArrived() { gotData = true; clearTimeout(stallTimer); document.getElementById("stallBanner")?.remove(); }
+function stallBanner() {
+  if (document.getElementById("stallBanner")) return;
+  const b = document.createElement("div"); b.id = "stallBanner";
+  b.style.cssText = "position:fixed;left:8px;right:8px;top:calc(8px + env(safe-area-inset-top));z-index:10000;background:#fff3cd;color:#3b2f00;border:2px solid #e09b1a;border-radius:12px;padding:12px;font:15px system-ui,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.25)";
+  b.innerHTML = `<b>⏳ Your farm data is taking too long to load on this device.</b>
+    <div style="margin:6px 0">${navigator.onLine === false ? "You look to be offline." : "Usually the offline storage is stuck. Close any other Command Centre tabs, then tap <b>Fix &amp; reload</b>."}${lastErr ? `<br><small>Error: ${lastErr}</small>` : ""}</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button id="stallFix" style="padding:10px 14px;border-radius:8px;border:0;background:#1b5e20;color:#fff;font-weight:700">Fix &amp; reload</button><button id="stallReload" style="padding:10px 14px;border-radius:8px;border:1px solid #999;background:#fff">Just reload</button><button id="stallX" style="padding:10px 14px;border-radius:8px;border:1px solid #999;background:#fff">Hide</button></div>`;
+  (document.body || document.documentElement).appendChild(b);
+  b.querySelector("#stallX").onclick = () => b.remove();
+  b.querySelector("#stallReload").onclick = () => location.reload();
+  b.querySelector("#stallFix").onclick = async (e) => {
+    e.target.textContent = "Fixing…"; e.target.disabled = true;
+    try { localStorage.setItem("gc_memcache", "1"); } catch (x) {}
+    try { await Promise.race([(async () => { await terminate(fs); await clearIndexedDbPersistence(fs); })(), new Promise((r) => setTimeout(r, 4000))]); } catch (x) { console.warn(x); }
+    location.reload();
+  };
+}
+export const offlineStorage = () => (memOnly ? "off (fixed after it got stuck)" : "on");
+export function offlineStorageOn() { try { localStorage.removeItem("gc_memcache"); } catch (e) {} location.reload(); }
 
 // Small database helper with the same shape the apps were written against.
 // Every collection name gets a prefix (e.g. "grain_") so apps never collide.
+function listen(ref, cb, err) {
+  stallCheck();
+  return onSnapshot(ref, (s) => { dataArrived(); cb(s); }, (e) => { lastErr = e && e.code || String(e); if (err) err(e); else console.warn(e); });
+}
 export function makeDb(prefix) {
   const wrapDoc = (s) => ({ id: s.id, exists: s.exists(), data: () => s.data() });
   const wrapQuery = (s) => ({ docs: s.docs.map((x) => ({ id: x.id, data: () => x.data() })), size: s.size, empty: s.empty });
@@ -100,7 +136,7 @@ export function makeDb(prefix) {
     update: (d) => track(updateDoc(r, d)),
     delete: () => track(deleteDoc(r)),
     get: async () => wrapDoc(await getDoc(r)),
-    onSnapshot: (cb, err) => onSnapshot(r, (s) => cb(wrapDoc(s)), err),
+    onSnapshot: (cb, err) => listen(r, (s) => cb(wrapDoc(s)), err),
   });
   return {
     doc: (path) => {
@@ -113,7 +149,7 @@ export function makeDb(prefix) {
       return {
         doc: (id) => docApi(id ? doc(cr, id) : doc(cr)),
         add: async (d) => { const r = doc(cr); await track(setDoc(r, d)); return { id: r.id }; },
-        onSnapshot: (cb, err) => onSnapshot(cr, (s) => cb(wrapQuery(s)), err),
+        onSnapshot: (cb, err) => listen(cr, (s) => cb(wrapQuery(s)), err),
       };
     },
   };

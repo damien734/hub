@@ -172,6 +172,23 @@ service cloud.firestore {
       allow write: if isHistoryEditor();
     }
 
+    // ---- Rain Chart ----
+    // Gauges, rain readings (one document per gauge per year) and extra Culcairn BOM months.
+    // Everyone reads; staff + admin record; only admin removes a gauge.
+    match /rain_props/{id} {
+      allow read: if isMember();
+      allow create, update: if canWork();
+      allow delete: if isAdmin();
+    }
+    match /rain_records/{id} {
+      allow read: if isMember();
+      allow write: if canWork();
+    }
+    match /rain_bom/{id} {
+      allow read: if isMember();
+      allow write: if canWork();
+    }
+
     // Machinery register + service history (old built-in section, no longer on the homepage).
     match /machines/{id} {
       allow read: if isMember();

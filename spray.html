@@ -94,7 +94,7 @@ td.r,th.r{text-align:right}
 dialog{border:0;border-radius:14px;padding:0;max-width:640px;width:calc(100% - 24px);background:var(--panel);color:var(--ink)}
 dialog .in{padding:16px;display:grid;gap:10px;max-height:85vh;overflow:auto}
 </style>
-<link rel="stylesheet" href="wide.css?v=202612201214">
+<link rel="stylesheet" href="wide.css?v=202612202235">
 </head><body>
 <div class="wrap">
  <header>
@@ -253,8 +253,8 @@ dialog .in{padding:16px;display:grid;gap:10px;max-height:85vh;overflow:auto}
 <datalist id="nozzleList"></datalist><datalist id="opList"></datalist>
 
 <script type="module">
-import {requireMember,makeDb,getScanner} from "./core.js?v=202612201214";
-import {scanChemLabel,showLabelPhoto,WHP_SHAPE,WHP_RULES} from "./chemlabel.js?v=202612201214";
+import {requireMember,makeDb,getScanner} from "./core.js?v=202612202235";
+import {scanChemLabel,showLabelPhoto,WHP_SHAPE,WHP_RULES} from "./chemlabel.js?v=202612202235";
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const num=v=>{if(v==null||v==="")return null;const n=Number(String(v).replace(/,/g,""));return isFinite(n)?n:null};

@@ -11,7 +11,9 @@
   workshop_prices (paths like "fluids|2|price"); admins merge them back with applySecret (core.js).
 - Offline: core.js turns on Firestore's persistent cache and sw.js caches the app shell; db writes resolve once
   stored on the phone (badge shows what's waiting). Shared dashboard/report sums live in farmdata.js.
-- Apps: index (app.js: dashboard, admin, backup, reports), grain, workshop, chemicals, spray (Spray Diary), ask.
+- Apps: index (app.js: dashboard, admin, backup, reports), grain, workshop, chemicals, spray (Spray Diary), ask, rain (Rain Chart).
+- rain.html: rain_props (gauges), rain_records (id gaugeId_year: days{"MMDD":mm}, months{m: mm | null = not recorded}),
+  rain_bom (extra Culcairn months). Culcairn BOM 074188 monthly 1912–Jun 2022 is embedded in the page (BOM0) for deciles.
 - paddocks.html (Paddock Maps): boundaries + landmarks live ONLY in Firestore maps_data/main (JSON strings, Firestore can't
   hold nested arrays); never commit boundary files. Crops/t/ha come live from grain_deliveries + grain_settings/padcrops,
   withholding from spray_jobs. Names match loosely (norm(): case, spaces, Nth/Sth) plus each paddock's aliases.

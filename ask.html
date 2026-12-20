@@ -31,7 +31,7 @@ h1{font-size:1.4rem;margin:2px 0}
 .bar button{min-height:48px;border:0;border-radius:12px;background:var(--brand);color:#fff;font:inherit;font-weight:700;padding:0 18px}
 .bar button:disabled{opacity:.5}
 .dots::after{content:"…";animation:d 1s steps(3) infinite}@keyframes d{0%{content:"."}50%{content:".."}100%{content:"..."}}
-</style><link rel="stylesheet" href="wide.css?v=202612201214">
+</style><link rel="stylesheet" href="wide.css?v=202612202235">
 </head><body>
 <main>
 <a class="hublink" href="./">← Command Centre</a>
@@ -42,7 +42,7 @@ h1{font-size:1.4rem;margin:2px 0}
 </main>
 <div class="bar"><form id="f"><input id="q" placeholder="Ask about loads, silos, machines…" autocomplete="off" enterkeyhint="send"><button id="go" disabled>Ask</button></form></div>
 <script type="module">
-import {requireMember,makeDb,getScanner,applySecret} from "./core.js?v=202612201214";
+import {requireMember,makeDb,getScanner,applySecret} from "./core.js?v=202612202235";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const today=()=>new Date().toLocaleDateString("en-CA");

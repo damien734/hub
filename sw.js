@@ -1,9 +1,9 @@
 // Gunnadoo Command Centre – offline app shell.
 // Pages and code come from the network when there's signal (so updates arrive straight away)
 // and from this phone's copy when there isn't. Data is handled separately by Firebase's own offline storage.
-const CACHE = "gunnadoo-shell-v3";
+const CACHE = "gunnadoo-shell-v4";
 const SHELL = ["./", "./index.html", "./styles.css", "./manifest.json", "./wide.css", "./grain.html", "./workshop.html",
-  "./chemicals.html", "./spray.html", "./ask.html", "./paddocks.html", "./icons/icon-192.png"];
+  "./chemicals.html", "./spray.html", "./ask.html", "./paddocks.html", "./rain.html", "./icons/icon-192.png"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => Promise.all(SHELL.map((u) => c.add(u).catch(() => {})))).then(() => self.skipWaiting()));
 });

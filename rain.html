@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Gunnadoo Rain Chart</title>
+<meta name="theme-color" content="#0f2a3d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Gunnadoo">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d1418);--ink:light-dark(#111618,#e9eef0);--mute:light-dark(#5b666b,#93a1a7);--line:light-dark(#e3e8ea,#22313a);--panel:light-dark(#f2f6f8,#142028);--deep:light-dark(#0f2a3d,#0a1f2d);--acc:#ff4a1c;--rain:#2f8fd8;--band:light-dark(#cfe3f3,#1c3a52);--band2:light-dark(#a9cbe8,#28506f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Arial Narrow","Roboto Condensed","Helvetica Neue",Arial,sans-serif;line-height:1.05;margin:0}
+h2{font-size:clamp(26px,4vw,36px);font-weight:800}
+.wrap{max-width:1240px;margin:0 auto;padding:0 clamp(16px,3vw,28px)}
+button,select,input,textarea{font:inherit;font-size:16px;color:inherit}
+button,select,input{min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--bg);padding:0 12px}
+button{cursor:pointer;font-weight:600}button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+button:disabled{opacity:.45;cursor:not-allowed}
+:focus-visible{outline:3px solid var(--rain);outline-offset:2px}
+label{font-size:14px;color:var(--mute);display:grid;gap:4px}
+.scroll{overflow-x:auto}pre{overflow-x:auto}
+section{padding:40px 0;border-top:1px solid var(--line)}
+.sub{color:var(--mute);font-size:15px;margin:6px 0 18px}
+table{border-collapse:collapse;width:100%;font-size:15px}th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}th:first-child,td:first-child{text-align:left}th{font-weight:600;color:var(--mute);font-size:13px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:baseline}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+<link rel="stylesheet" href="wide.css?v=202612202235">
+</head>
+<body>
+
+<style>
+header{background:var(--deep);color:#fff;padding:calc(18px + env(safe-area-inset-top)) 0 30px}
+.back{color:#b9cbd6;text-decoration:none;font-size:15px;display:inline-block;margin-bottom:10px;min-height:32px}
+header h1{font-size:clamp(36px,6vw,52px);font-weight:800}
+header p{margin:6px 0 0;color:#b9cbd6;max-width:60ch}
+.ctl{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}
+.ctl select,.ctl button{background:#173a52;border-color:#2a5675;color:#fff}
+.seg{display:flex;border:1px solid #2a5675;border-radius:8px;overflow:hidden}
+.seg button{border:0;border-radius:0;background:#173a52}.seg button[aria-pressed=true]{background:#fff;color:var(--deep)}
+#status{margin-top:14px;font-size:14px;color:#ffd2c4;min-height:1em}
+</style>
+<header>
+ <div class="wrap">
+  <a class="back" href="./">← Command Centre</a>
+  <h1 id="headline">Gunnadoo rain chart</h1>
+  <p id="lede">Gauge readings for every block, with running totals and deciles against the Culcairn BOM record back to 1912.</p>
+  <div class="ctl">
+   <select id="selYear" aria-label="Year"></select>
+   <select id="selProp" aria-label="Property"></select>
+   <div class="seg" role="group" aria-label="Rain year">
+    <button id="perCal" aria-pressed="true">Calendar year</button>
+    <button id="perGsr" aria-pressed="false">Growing season Apr–Oct</button>
+   </div>
+  </div>
+  <div id="status"></div>
+ </div>
+</header>
+
+<style>
+.hero{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1fr);gap:28px;padding:28px 0 36px}
+@media(max-width:900px){.hero{grid-template-columns:minmax(0,1fr)}}
+.chartbox{position:relative}
+svg.chart{width:100%;display:block;overflow:visible}
+svg text{fill:var(--mute);font:12px -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
+.readout{font-size:14px;color:var(--mute);min-height:1.6em;margin-top:6px}
+.key{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px;margin-top:10px;color:var(--mute)}
+.key span{display:inline-flex;align-items:center;gap:6px}
+.sw{width:18px;height:10px;border-radius:2px;display:inline-block}
+.tiles{display:grid;gap:14px;align-content:start}
+.tile{background:var(--panel);border-radius:12px;padding:16px 18px}
+.tile .n{font:800 clamp(40px,6vw,56px)/1 "Arial Narrow","Roboto Condensed","Helvetica Neue",Arial,sans-serif}
+.tile .t{font-weight:600;display:flex;align-items:center}
+.tile .s{font-size:14px;color:var(--mute);margin-top:6px}
+.dec{display:inline-block;font:800 15px/1 "Arial Narrow","Roboto Condensed","Helvetica Neue",Arial,sans-serif;padding:5px 8px;border-radius:6px;color:#fff;margin-left:8px;vertical-align:middle}
+.empty{background:var(--panel);border-radius:12px;padding:20px;color:var(--mute)}
+</style>
+<main class="wrap">
+ <div class="hero">
+  <div>
+   <h2 id="cumTitle">Running total</h2>
+   <p class="sub" id="cumSub"></p>
+   <div class="chartbox"><svg class="chart" id="cumChart" role="img" aria-label="Cumulative rainfall chart"></svg></div>
+   <div class="readout" id="cumRead">Hover or tap the chart for the numbers on any day.</div>
+   <div class="key" id="cumKey"></div>
+  </div>
+  <div class="tiles" id="tiles"></div>
+ </div>
+
+ <section id="months">
+  <h2 id="monTitle">Month by month</h2>
+  <p class="sub">Bars are your gauges; the orange tick is Culcairn's long-term median for that month.</p>
+  <div class="chartbox"><svg class="chart" id="monChart" role="img" aria-label="Monthly rainfall chart"></svg></div>
+  <div class="key" id="monKey"></div>
+  <div class="scroll" style="margin-top:18px"><table id="monTable"></table></div>
+ </section>
+
+ <section id="history">
+  <h2>Year on year</h2>
+  <p class="sub">Totals for the chosen rain year, coloured by Culcairn decile (1 = driest tenth of years since 1912, 10 = wettest). Incomplete years show as —.</p>
+  <div class="chartbox"><svg class="chart" id="histChart" role="img" aria-label="Annual rainfall by year"></svg></div>
+  <div class="key" id="decKey"></div>
+  <div class="scroll" style="margin-top:18px"><table id="histTable" class="stack"></table></div>
+ </section>
+
+<style>
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:28px}
+@media(max-width:900px){.two{grid-template-columns:minmax(0,1fr)}}
+form.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;align-items:end}
+.list{max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:10px}
+.list table td button{min-height:36px;padding:0 10px;font-size:14px}
+.msg{font-size:14px;color:var(--mute);min-height:1.4em;margin-top:8px}
+.mgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(90px,1fr));gap:10px}
+.mgrid input{width:100%}
+</style>
+ <section id="enter">
+  <h2>Enter rain</h2>
+  <p class="sub">Daily gauge readings (9 am, previous 24 hours). Saved to the farm record straight away, even with no signal (it sends when you're back in range).</p>
+  <div class="two">
+   <div>
+    <form class="row" id="entryForm">
+     <label>Date<input type="date" id="eDate" required></label>
+     <label>Property<select id="eProp"></select></label>
+     <label>Rain (mm)<input type="number" id="eMm" step="0.1" min="0" inputmode="decimal" required></label>
+     <button class="pri" id="eSave" type="submit">Save reading</button>
+    </form>
+    <div class="msg" id="eMsg"></div>
+    <h3 style="font-size:22px;margin:26px 0 6px">Monthly totals</h3>
+    <p class="sub" style="margin-top:0">For old rain charts kept by the month. A number here replaces that month's daily readings; leave blank to use them. Type "-" for a month nobody recorded.</p>
+    <div class="mgrid" id="mGrid"></div>
+    <div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap"><button id="mSave">Save monthly totals</button></div>
+    <div class="msg" id="mMsg"></div>
+   </div>
+   <div>
+    <h3 style="font-size:22px;margin-bottom:8px" id="listTitle">Readings</h3>
+    <div class="list"><table id="entryTable"></table></div>
+   </div>
+  </div>
+ </section>
+
+<style>
+textarea{width:100%;min-height:180px;border:1px solid var(--line);border-radius:10px;padding:12px;background:var(--bg);font:14px/1.45 ui-monospace,Menlo,monospace}
+.fmt{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:14px 0}
+.fmt div{background:var(--panel);border-radius:10px;padding:12px 14px;font-size:14px}
+.fmt b{display:block;margin-bottom:4px}
+.fmt code{font-size:12.5px;color:var(--mute)}
+</style>
+ <section id="import">
+  <div id="impWrap">
+  <h2>Import old rain charts</h2>
+  <p class="sub">Paste from a spreadsheet or pick a CSV. The format is worked out from the header row.</p>
+  <div class="fmt">
+   <div><b>Monthly chart</b><code>Year,Jan,Feb,…,Dec</code><br>One row per year, like a paper rain chart. Blank cells stay unrecorded.</div>
+   <div><b>Daily readings</b><code>Date,mm</code> or <code>Date,Property,mm</code><br>Dates as 20/12/2026 or 2026-12-20.</div>
+   <div><b>BOM CSV</b>Monthly (IDCJAC0001) or daily (IDCJAC0009) files from Climate Data Online.</div>
+  </div>
+  <form class="row" id="impForm">
+   <label>Import into<select id="iTarget"></select></label>
+   <label>Or choose a file<input type="file" id="iFile" accept=".csv,.txt,text/csv"></label>
+  </form>
+  <textarea id="iText" placeholder="Year,Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec&#10;2019,12,0,45.5,8,61,22,40,18,9,12,30,4" style="margin-top:12px"></textarea>
+  <div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap"><button id="iCheck">Check</button><button class="pri" id="iGo" disabled>Import</button></div>
+  <div class="msg" id="iMsg"></div>
+
+  </div>
+  <h3 style="font-size:22px;margin:30px 0 8px">Export</h3>
+  <div style="display:flex;gap:10px;flex-wrap:wrap"><button id="xDaily">Copy daily readings CSV</button><button id="xMonthly">Copy monthly chart CSV</button></div>
+  <textarea id="xText" readonly style="margin-top:12px;min-height:120px" aria-label="Exported CSV"></textarea>
+ </section>
+
+<style>
+.props{display:grid;gap:10px;max-width:640px}
+.prow{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:10px;align-items:center}
+.prow input[type=color]{width:52px;padding:4px}
+</style>
+ <section id="properties">
+  <h2>Properties and gauges</h2>
+  <p class="sub">One line per gauge. Rename or recolour any time.</p>
+  <div class="props" id="propList"></div>
+  <form class="row" id="addProp" style="max-width:640px;margin-top:14px">
+   <label>New gauge name<input id="pName" placeholder="e.g. Alma Park house gauge" maxlength="60"></label>
+   <button type="submit">Add gauge</button>
+  </form>
+  <div class="msg" id="pMsg"></div>
+ </section>
+
+ <section style="font-size:14px;color:var(--mute)">
+  <p>Comparison site: Bureau of Meteorology station 074188, Culcairn Bowling Club, monthly rainfall 1912 to June 2022 (the latest months the BOM monthly table holds for this station). Years with a missing month are left out of the decile sums. To add later Culcairn months, import a BOM CSV into “Culcairn BOM”. <a href="https://www.bom.gov.au/jsp/ncc/cdio/weatherData/av?p_nccObsCode=139&amp;p_display_type=dataFile&amp;p_stn_num=074188">BOM monthly rainfall, 074188</a></p>
+ </section>
+</main>
+
+<script type="module">
+import {requireMember,makeDb} from "./core.js?v=202612202235";
+{
+const BOM0={"1912":[9.7,20.9,6.9,1.3,0.6,55.2,102.3,43.5,27.3,34.6,91.2,50.4],"1913":[23.2,36.3,125.9,1.5,106.2,35.5,20.3,25.2,65.4,43.8,10.2,18.0],"1914":[11.7,0.0,47.2,38.8,61.5,25.7,16.0,9.9,16.5,0.0,13.2,71.2],"1915":[8.2,16.3,21.8,11.0,95.9,109.3,76.2,70.9,62.1,85.0,5.1,85.0],"1916":[17.3,32.8,25.4,38.6,28.7,122.1,90.5,104.7,87.6,83.0,107.1,45.7],"1917":[54.1,53.8,16.5,7.9,55.2,96.9,80.3,77.3,84.8,134.3,100.3,55.8],"1918":[35.6,58.0,37.9,39.2,74.5,55.5,24.1,126.6,23.7,18.0,0.8,19.8],"1919":[0.3,24.7,38.4,40.9,47.5,12.8,2.6,30.6,23.9,34.2,9.2,106.7],"1920":[19.8,0.5,10.2,39.7,16.0,110.4,118.1,71.9,93.0,48.3,35.0,61.5],"1921":[32.6,40.9,74.8,51.6,65.1,81.5,60.0,56.1,91.2,62.2,6.8,33.5],"1922":[30.3,32.5,0.0,43.2,27.4,57.0,90.7,46.6,53.6,26.7,0.0,32.4],"1923":[9.4,0.0,0.0,5.3,56.0,175.2,75.2,46.0,47.5,60.7,33.7,84.5],"1924":[58.0,86.1,66.3,47.7,42.5,68.4,29.5,100.1,36.4,49.1,98.1,52.8],"1925":[63.8,60.1,14.8,19.5,50.6,75.9,54.9,49.0,38.8,24.1,25.7,0.0],"1926":[5.1,0.0,59.4,131.1,89.3,93.2,41.8,63.4,42.3,62.7,1.5,28.2],"1927":[30.7,6.4,5.6,1.3,37.5,14.2,48.6,59.9,14.5,95.9,9.9,28.5],"1928":[54.7,137.3,141.5,27.9,40.2,50.2,60.9,17.0,23.6,48.6,3.8,6.6],"1929":[6.4,56.8,65.4,35.8,17.7,31.7,19.7,81.3,83.9,11.5,14.0,41.7],"1930":[0.0,4.1,1.8,31.8,42.4,28.7,50.0,93.3,11.3,90.0,36.1,143.2],"1931":[13.4,38.6,150.9,71.4,131.0,225.6,43.5,43.2,50.1,30.5,81.5,6.1],"1932":[2.5,62.7,132.3,95.2,10.7,82.3,40.9,93.9,30.7,33.7,13.7,2.8],"1933":[77.4,0.0,7.6,26.7,41.9,49.9,52.0,36.6,113.2,22.9,50.4,68.4],"1934":[104.5,99.2,25.4,42.8,0.0,52.5,62.9,79.9,20.6,128.4,89.0,22.4],"1935":[27.5,56.1,24.1,87.4,12.3,31.3,80.8,40.9,55.6,110.0,7.5,62.5],"1936":[45.4,79.8,38.6,37.1,19.4,68.4,76.1,64.2,9.6,26.0,11.0,85.4],"1937":[67.7,21.1,34.0,9.0,26.5,28.3,25.7,44.5,58.6,102.4,22.9,52.6],"1938":[27.7,29.3,2.3,37.6,14.0,65.3,36.8,78.0,8.8,18.0,20.8,0.0],"1939":[2.0,124.4,113.1,172.3,13.7,99.2,39.9,145.0,20.6,54.1,101.3,8.7],"1940":[12.9,9.1,0.0,94.3,34.8,9.9,20.3,22.5,31.1,2.1,23.6,38.2],"1941":[120.5,32.8,41.6,9.9,10.7,35.8,44.8,17.3,51.9,34.9,27.9,14.8],"1942":[3.8,53.7,10.9,26.6,151.5,86.7,27.6,63.0,39.3,53.4,78.3,15.3],"1943":[62.1,8.9,6.6,53.9,22.9,39.3,51.0,68.2,59.1,69.6,67.1,21.1],"1944":[0.0,0.0,11.4,39.2,58.5,13.7,19.8,4.0,5.0,56.1,5.4,29.7],"1945":[48.5,4.1,7.1,10.2,16.6,80.0,53.3,78.1,15.6,45.2,26.7,17.3],"1946":[51.9,96.7,68.3,24.6,45.6,38.9,94.5,62.1,3.3,15.3,105.4,56.6],"1947":[2.5,43.0,71.6,22.4,20.1,40.2,75.7,53.7,64.1,56.4,71.7,114.5],"1948":[89.5,85.9,1.5,34.3,32.9,33.0,19.4,20.7,35.6,78.1,57.8,89.5],"1949":[11.5,17.5,71.1,23.1,35.1,18.1,41.5,13.7,74.5,112.9,81.9,7.4],"1950":[12.7,101.7,113.9,13.0,42.8,40.8,57.2,56.9,52.5,95.6,36.8,78.3],"1951":[20.6,25.7,3.3,66.0,64.0,89.6,68.0,58.9,68.4,65.9,21.3,17.3],"1952":[0.0,7.1,47.1,100.4,144.1,125.6,69.4,46.0,59.9,94.5,53.8,122.9],"1953":[38.6,28.2,2.5,29.7,33.4,66.3,43.9,81.3,84.8,60.2,48.5,14.3],"1954":[106.0,35.8,2.8,40.6,14.2,43.8,29.8,58.7,23.6,70.0,91.1,81.4],"1955":[17.6,92.6,70.1,17.5,72.3,87.6,92.9,90.5,58.5,151.2,26.8,22.1],"1956":[96.9,3.6,158.0,61.8,166.2,96.7,126.3,49.4,69.7,132.5,30.3,23.4],"1957":[0.0,12.2,38.4,18.6,16.3,87.6,84.4,23.8,27.5,33.0,52.7,69.8],"1958":[19.8,31.1,46.9,35.8,81.0,18.6,90.6,74.5,72.2,120.7,25.0,39.1],"1959":[7.9,58.0,102.4,45.4,11.4,39.9,45.8,36.7,44.0,72.2,48.1,14.0],"1960":[55.6,14.8,25.4,50.1,132.0,19.9,120.5,71.0,157.2,24.9,42.9,161.3],"1961":[49.1,4.5,41.0,50.8,10.4,90.2,63.0,75.9,32.5,32.2,64.1,107.9],"1962":[94.9,0.0,12.4,19.4,107.5,42.9,46.7,90.3,58.4,65.1,28.9,32.4],"1963":[62.4,29.0,12.4,12.2,115.7,86.1,75.5,48.1,89.6,73.5,38.8,25.9],"1964":[14.0,21.9,20.9,161.8,39.0,66.0,88.0,23.4,95.6,100.9,25.9,54.9],"1965":[5.6,0.0,3.5,34.2,54.1,24.4,32.8,93.5,50.3,91.2,58.5,42.1],"1966":[17.6,21.9,81.6,12.5,60.8,38.1,54.2,61.8,88.9,106.7,88.6,77.5],"1967":[19.1,2.5,9.6,1.8,25.8,27.2,18.5,49.9,30.0,28.2,0.8,1.0],"1968":[15.6,3.0,31.5,47.8,161.7,48.7,48.5,45.9,13.4,45.7,30.2,47.5],"1969":[14.2,64.0,76.5,83.6,67.5,24.4,105.1,27.5,52.0,47.5,59.4,32.7],"1970":[92.0,19.0,34.5,89.8,31.7,67.3,31.9,139.4,123.2,30.5,60.4,35.3],"1971":[19.0,39.1,19.9,47.0,36.1,30.3,46.5,56.5,25.0,17.0,81.1,57.5],"1972":[49.6,26.0,34.6,28.7,27.1,6.4,35.1,114.4,19.1,14.3,26.4,0.0],"1973":[82.0,116.2,82.5,113.4,29.8,104.7,74.3,88.3,63.8,107.2,59.4,62.2],"1974":[194.6,71.8,10.4,180.4,106.6,16.8,104.4,91.6,72.4,132.0,28.2,12.0],"1975":[19.6,34.8,49.2,32.6,42.6,7.2,64.7,73.2,45.4,122.8,12.6,144.0],"1976":[21.4,60.6,21.8,20.2,7.0,12.4,31.2,19.2,75.6,119.8,47.6,23.6],"1977":[41.0,53.4,61.8,14.8,66.8,54.8,27.6,9.4,37.4,14.8,26.6,3.4],"1978":[84.4,0.0,28.2,25.4,128.0,59.8,82.2,43.8,102.2,56.6,50.0,51.0],"1979":[28.8,2.6,15.0,58.8,51.6,36.8,18.1,80.8,87.2,81.2,26.4,2.2],"1980":[17.8,5.8,19.0,31.4,43.0,40.4,67.0,50.2,39.8,54.2,15.8,93.0],"1981":[20.4,73.6,32.6,4.2,48.2,129.6,123.6,91.8,43.6,22.4,9.4,14.0],"1982":[39.4,0.0,79.6,40.2,36.2,20.1,3.8,8.2,44.4,3.6,1.6,19.6],"1983":[8.4,35.4,33.2,102.2,130.2,45.8,103.8,110.2,49.2,43.8,56.6,65.6],"1984":[165.4,28.6,15.2,48.8,5.8,8.8,100.6,92.0,54.8,47.4,6.2,11.2],"1985":[18.6,3.8,58.0,44.8,56.4,60.0,38.0,93.2,35.4,62.2,61.0,97.4],"1986":[20.8,13.4,3.4,32.0,67.6,21.0,161.4,66.0,66.0,112.2,49.2,30.2],"1987":[1.4,49.8,15.8,25.2,31.8,96.8,77.2,40.2,21.4,33.4,20.6,51.8],"1988":[25.2,22.0,24.0,34.8,96.2,46.2,77.6,24.6,52.4,12.4,48.2,154.2],"1989":[9.4,9.4,103.4,133.8,86.8,46.2,44.4,76.6,28.8,71.8,67.6,29.4],"1990":[33.6,56.2,19.8,100.4,93.8,31.6,107.2,75.6,43.2,59.8,9.2,15.8],"1991":[138.8,12.0,5.2,11.2,8.6,155.6,86.4,54.8,58.6,7.6,8.6,33.6],"1992":[58.2,37.0,56.8,115.4,30.2,43.2,32.8,109.0,89.8,101.8,45.8,109.0],"1993":[74.2,37.6,56.4,8.4,22.0,20.5,118.6,16.2,99.0,91.6,67.8,109.0],"1994":[30.4,132.8,43.0,29.0,3.6,47.2,37.2,10.0,13.4,27.2,38.2,28.4],"1995":[106.8,6.4,0.2,40.8,127.8,79.4,111.2,13.8,38.4,87.2,125.0,9.6],"1996":[110.0,74.4,39.6,19.0,51.1,52.8,70.0,76.8,65.6,47.0,52.8,31.0],"1997":[18.4,1.6,39.0,7.6,80.0,23.7,26.0,52.0,57.2,10.8,39.2,11.6],"1998":[17.2,16.6,1.8,57.6,22.6,77.6,58.6,67.8,79.4,29.2,57.6,33.4],"1999":[82.0,21.4,133.2,49.0,72.6,52.8,36.8,58.2,54.8,83.2,38.8,94.6],"2000":[14.0,46.4,25.8,43.2,88.4,55.6,44.8,87.6,71.2,71.4,59.8,10.8],"2001":[39.4,59.4,38.0,21.8,13.8,57.2,36.6,38.2,null,null,13.8,6.0],"2002":[14.4,95.5,60.6,13.2,25.2,32.0,26.0,22.0,45.4,4.8,5.8,null],"2003":[27.4,53.4,1.0,28.0,20.6,64.2,79.8,88.6,36.2,68.4,65.0,71.8],"2004":[22.2,0.4,0.0,26.0,49.2,83.4,57.4,70.8,40.0,10.4,75.4,55.4],"2005":[63.0,53.2,13.2,19.4,7.0,82.2,52.2,90.2,142.8,78.6,38.2,54.0],"2006":[11.6,6.2,20.2,26.8,12.0,38.3,39.4,20.2,21.4,1.0,37.8,0.8],"2007":[52.4,53.2,49.2,23.8,50.6,22.0,57.8,11.2,16.4,21.0,90.2,97.8],"2008":[50.0,39.2,27.2,13.6,18.0,26.0,64.8,43.2,30.0,17.2,56.0,59.4],"2009":[null,0.6,null,61.8,9.6,67.0,48.2,47.6,41.6,34.0,36.8,30.2],"2010":[5.8,85.0,99.6,22.0,56.2,23.4,48.6,82.8,55.0,205.2,90.8,139.0],"2011":[97.4,246.8,79.4,26.2,28.4,28.0,45.4,73.8,51.0,20.6,95.6,53.0],"2012":[38.2,83.4,155.4,27.4,47.2,30.2,60.0,50.4,16.0,35.4,84.0,32.6],"2013":[9.2,108.6,39.4,9.8,63.8,99.0,42.6,71.8,49.2,19.2,19.4,40.2],"2014":[17.2,28.2,33.4,94.6,40.4,72.8,23.2,8.4,46.8,25.6,46.4,12.6],"2015":[60.2,65.2,2.0,68.4,17.4,84.4,55.8,69.8,33.0,14.6,73.4,42.6],"2016":[66.6,15.4,30.4,15.2,102.0,75.0,null,null,170.6,58.0,37.0,48.4],"2017":[25.6,11.0,43.6,55.2,59.8,5.6,44.7,39.8,14.8,51.9,82.0,90.8],"2018":[50.8,16.4,12.2,2.6,39.4,42.0,18.4,33.0,19.4,18.6,80.6,56.4],"2019":[14.6,5.4,65.2,11.2,94.6,18.4,39.0,22.2,11.4,9.4,26.4,8.0],"2020":[49.8,26.4,81.0,106.4,21.8,49.4,21.8,81.8,39.2,57.3,25.4,30.8],"2021":[77.4,29.2,97.2,1.8,34.8,0.0,37.0,32.2,79.4,42.6,177.4,40.6],"2022":[223.0,14.8,78.6,33.0,51.2,11.4,null,null,null,null,null,null]};
+const MN=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const PAL=['#1f6fb2','#d1495b','#2a9d8f','#e9a03b','#7b5ea7','#5c6b73','#3d405b','#8ab17d'];
+const DECC=['#8c2d04','#cc4c02','#ec7014','#fe9929','#c9b26b','#8fb3a5','#4a9bc4','#2166ac','#163f7a','#0b2350'];
+const $=i=>document.getElementById(i);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=n=>String(n).padStart(2,'0');
+const now=new Date();const TODAY={y:now.getFullYear(),m:now.getMonth()+1,d:now.getDate()};
+const todayStr=`${TODAY.y}-${pad(TODAY.m)}-${pad(TODAY.d)}`;
+const dim=(y,m)=>new Date(y,m,0).getDate();
+const f1=v=>v==null||isNaN(v)?'—':(Math.round(v*10)/10).toLocaleString('en-AU',{maximumFractionDigits:1});
+
+// ---------- state ----------
+let db=null,ready=false,me=null,canWork=false,isAdm=false;
+const S={props:{},rain:{},bom:{},year:TODAY.y,prop:'all',per:'cal'};
+
+// ---------- rain maths ----------
+const PER=()=>S.per==='gsr'?[4,5,6,7,8,9,10]:[1,2,3,4,5,6,7,8,9,10,11,12];
+function bomYear(y){const o=S.bom[y];if(o&&Array.isArray(o.months))return o.months.map((v,i)=>v==null?(BOM0[y]?.[i]??null):v);return BOM0[y]||null}
+function bomYears(){const ys=new Set([...Object.keys(BOM0),...Object.keys(S.bom)]);return [...ys].map(Number).sort((a,b)=>a-b)}
+function docOf(p,y){return S.rain[p+'_'+y]}
+// month total for property p, year y, month m (1-12): number, or null if not recorded
+function pMonth(p,y,m){const d=docOf(p,y);if(!d)return null;
+ if(y>TODAY.y||(y===TODAY.y&&m>TODAY.m))return null;
+ const mv=d.months?.[m];if(mv===null)return null;if(typeof mv==='number')return mv;
+ let s=0;const pre=pad(m);for(const k in d.days||{})if(k.slice(0,2)===pre)s+=+d.days[k]||0;return s}
+function pYear(p,y){return MN.map((_,i)=>pMonth(p,y,i+1))}
+function sumPer(arr,months){let s=0;for(const m of months){const v=arr?.[m-1];if(v==null)return null;s+=v}return s}
+// fraction-of-month cutoff for "to date"
+function cutoff(y){if(y<TODAY.y)return null;return {m:TODAY.m,f:TODAY.d/dim(TODAY.y,TODAY.m)}}
+function sumToDate(arr,months,cut){let s=0;for(const m of months){if(cut&&m>cut.m)break;const v=arr?.[m-1];if(v==null)return null;s+=(cut&&m===cut.m)?v*cut.f:v}return s}
+function pToDate(p,y,months){// actual to-date: full months before + daily entries this month
+ let s=0;const cut=cutoff(y);for(const m of months){if(cut&&m>cut.m)break;const v=pMonth(p,y,m);if(v==null)return null;s+=v}return s}
+function decileOf(x,dist){if(x==null||!dist.length)return null;let below=0,eq=0;for(const v of dist){if(v<x)below++;else if(v===x)eq++}const p=(below+eq/2)/dist.length;return Math.min(10,Math.floor(p*10)+1)}
+function q(sorted,p){if(!sorted.length)return null;const i=(sorted.length-1)*p,lo=Math.floor(i),hi=Math.ceil(i);return sorted[lo]+(sorted[hi]-sorted[lo])*(i-lo)}
+function bomDist(months,cut){const out=[];for(const y of bomYears()){const v=sumToDate(bomYear(y),months,cut);if(v!=null)out.push(v)}return out.sort((a,b)=>a-b)}
+function decWord(d){return d==null?'':d<=1?'very much below average':d<=3?'below average':d<=7?'average':d<=9?'above average':'very much above average'}
+function decBadge(d){return d==null?'':`<span class="dec" style="background:${DECC[d-1]}">D${d}</span>`}
+
+// ---------- svg helpers ----------
+const NS='http://www.w3.org/2000/svg';
+function svgSize(svg,h){const w=Math.max(300,svg.clientWidth||svg.parentNode.clientWidth||600);svg.setAttribute('viewBox',`0 0 ${w} ${h}`);svg.setAttribute('height',h);return w}
+function niceMax(v){if(!(v>0))return 10;const e=Math.pow(10,Math.floor(Math.log10(v))),n=v/e;return (n<=1?1:n<=2?2:n<=2.5?2.5:n<=5?5:10)*e}
+function yAxis(h,m,max,w){let s='';const steps=5;for(let i=0;i<=steps;i++){const v=max*i/steps,y=h-m.b-(h-m.t-m.b)*i/steps;s+=`<line x1="${m.l}" x2="${w-m.r}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${m.l-8}" y="${y+4}" text-anchor="end">${Math.round(v)}</text>`}return s}
+function propsList(){return Object.entries(S.props).sort((a,b)=>(a[1].order||0)-(b[1].order||0)).map(([id,p],i)=>({id,...p,name:String(p.name||'Gauge'),color:/^#[0-9a-f]{6}$/i.test(p.color)?p.color:PAL[i%PAL.length]}))}
+function shownProps(){const l=propsList();return S.prop==='all'?l:l.filter(p=>p.id===S.prop)}
+
+// ---------- cumulative chart ----------
+function dayList(y,months){const out=[];for(const m of months)for(let d=1;d<=dim(y,m);d++)out.push([m,d]);return out}
+function cumSeries(p,y,months){const days=dayList(y,months);const d=docOf(p,y);if(!d)return null;const pts=[];let s=0,broken=false;const cut=cutoff(y);
+ days.forEach(([m,dd],i)=>{if(cut&&(m>cut.m||(m===cut.m&&dd>cut.d)))return;if(y>TODAY.y)return;
+  const mv=d.months?.[m];if(mv===null){broken=true;pts.push([i,null]);return}
+  if(typeof mv==='number'){if(dd===dim(y,m))s+=mv}else s+=+(d.days?.[pad(m)+pad(dd)]||0);
+  pts.push([i,s])});return {pts,total:s,broken}}
+function drawCum(){const svg=$('cumChart'),months=PER(),y=S.year;const h=innerWidth<600?280:360;const w=svgSize(svg,h);const m={l:44,r:16,t:12,b:28};
+ const days=dayList(y,months),N=days.length;const X=i=>m.l+(w-m.l-m.r)*i/(N-1);
+ // month-end cumulative bom distribution
+ const ends=[];let acc=0;months.forEach((mm,k)=>{acc+=dim(y,mm);ends.push({i:acc-1,mo:months.slice(0,k+1)})});
+ const band=ends.map(e=>{const dist=bomDist(e.mo,null);return {i:e.i,d1:q(dist,.1),d3:q(dist,.3),d5:q(dist,.5),d7:q(dist,.7),d9:q(dist,.9)}});
+ const series=[];const sp=shownProps();
+ sp.forEach(p=>{const c=cumSeries(p.id,y,months);if(c)series.push({name:p.name+' '+y,color:p.color,pts:c.pts});
+  if(S.prop!=='all'){const c2=cumSeries(p.id,y-1,months);if(c2)series.push({name:p.name+' '+(y-1),color:p.color,pts:c2.pts,dash:'6 5',op:.55})}});
+ const by=bomYear(y);let bomLine=null;if(by){let s=0;const pts=[[0,0]];let ok=true;ends.forEach((e,k)=>{const v=by[months[k]-1];if(v==null)ok=false;if(!ok)return;s+=v;pts.push([e.i,s])});if(pts.length>1)bomLine={name:'Culcairn BOM '+y,pts}}
+ let max=band.at(-1).d9||100;series.forEach(s=>s.pts.forEach(p=>{if(p[1]>max)max=p[1]}));if(bomLine)bomLine.pts.forEach(p=>{if(p[1]>max)max=p[1]});max=niceMax(max*1.05);
+ const Y=v=>h-m.b-(h-m.t-m.b)*v/max;
+ let g=yAxis(h,m,max,w);
+ // month ticks
+ let a=0;months.forEach(mm=>{const x=X(a);g+=`<line x1="${x}" x2="${x}" y1="${h-m.b}" y2="${h-m.b+5}" stroke="var(--mute)"/><text x="${X(a+dim(y,mm)/2)}" y="${h-8}" text-anchor="middle">${w<520?MN[mm-1][0]:MN[mm-1]}</text>`;a+=dim(y,mm)});
+ const poly=(k1,k2,fill)=>{const top=[[X(0),Y(0)],...band.map(b=>[X(b.i),Y(b[k2])])],bot=[...band.map(b=>[X(b.i),Y(b[k1])])].reverse();return `<polygon points="${[...top,...bot,[X(0),Y(0)]].map(p=>p.join(',')).join(' ')}" fill="${fill}"/>`};
+ g+=poly('d1','d9','var(--band)')+poly('d3','d7','var(--band2)');
+ g+=`<polyline fill="none" stroke="var(--deep)" stroke-width="1.5" stroke-dasharray="2 4" points="${X(0)},${Y(0)} ${band.map(b=>X(b.i)+','+Y(b.d5)).join(' ')}"/>`;
+ if(bomLine)g+=`<polyline fill="none" stroke="var(--acc)" stroke-width="2" points="${[[X(0),Y(0)],...bomLine.pts.slice(1).map(p=>[X(p[0]),Y(p[1])])].map(p=>p.join(',')).join(' ')}"/>`;
+ series.forEach(s=>{let d='',pen=false;s.pts.forEach(([i,v])=>{if(v==null){pen=false;return}d+=(pen?'L':'M')+X(i).toFixed(1)+','+Y(v).toFixed(1);pen=true});g+=`<path d="${d}" fill="none" stroke="${esc(s.color)}" stroke-width="${s.dash?2:3}" ${s.dash?`stroke-dasharray="${s.dash}"`:''} opacity="${s.op||1}" stroke-linejoin="round"/>`;
+  const last=[...s.pts].reverse().find(p=>p[1]!=null);if(last&&!s.dash)g+=`<circle cx="${X(last[0])}" cy="${Y(last[1])}" r="4.5" fill="${esc(s.color)}"/>`});
+ g+=`<line id="cumHair" x1="0" x2="0" y1="${m.t}" y2="${h-m.b}" stroke="var(--mute)" stroke-dasharray="3 3" opacity="0"/>`;
+ svg.innerHTML=g;
+ const keyItems=[...series.map(s=>`<span><i class="sw" style="background:${s.color};opacity:${s.op||1}"></i>${esc(s.name)}${s.dash?' (dashed)':''}</span>`),
+  bomLine?`<span><i class="sw" style="background:var(--acc)"></i>${esc(bomLine.name)}</span>`:'',
+  `<span><i class="sw" style="background:var(--band)"></i>Culcairn deciles 1–9 range</span>`,`<span><i class="sw" style="background:var(--band2)"></i>deciles 3–7</span>`,`<span><i class="sw" style="border-top:2px dotted var(--deep);height:0"></i>median</span>`];
+ $('cumKey').innerHTML=keyItems.join('');
+ const pick=ev=>{const r=svg.getBoundingClientRect();const px=(ev.clientX-r.left)*w/r.width;let i=Math.round((px-m.l)/(w-m.l-m.r)*(N-1));i=Math.max(0,Math.min(N-1,i));const [mm,dd]=days[i];
+  $('cumHair').setAttribute('x1',X(i));$('cumHair').setAttribute('x2',X(i));$('cumHair').setAttribute('opacity',1);
+  let k=band.findIndex(b=>b.i>=i);const b=band[k],pb=k>0?band[k-1]:{i:-1,d5:0};const med=pb.d5+(b.d5-pb.d5)*(i-pb.i)/(b.i-pb.i);
+  const parts=series.map(s=>{const p=s.pts.find(p=>p[0]===i);return p&&p[1]!=null?`<b style="color:${s.color}">${esc(s.name)} ${f1(p[1])} mm</b>`:''}).filter(Boolean);
+  $('cumRead').innerHTML=`${dd} ${MN[mm-1]}: `+(parts.join(' · ')||'no readings')+` · Culcairn median ≈ ${f1(med)} mm`};
+ svg.onpointermove=pick;svg.onpointerdown=pick;
+ const pl=S.per==='gsr'?'growing season (Apr–Oct)':'calendar year';
+ $('cumTitle').textContent=`Running total, ${S.per==='gsr'?'growing season ':''}${y}`;
+ $('cumSub').textContent=`Cumulative ${pl} rain${S.prop==='all'?' at every gauge':', with last year dashed'}, against the spread of Culcairn years since 1912.`;
+}
+
+// ---------- tiles + headline ----------
+function drawTiles(){const months=PER(),y=S.year,cut=cutoff(y);const dist=bomDist(months,cut);const sp=shownProps();
+ const med=q(dist,.5);let html='';let head=null;
+ if(!sp.length)html=`<div class="empty">No gauges yet. Add one under “Properties and gauges” further down, then enter a reading.</div>`;
+ sp.forEach(p=>{const t=pToDate(p.id,y,months);const ly=pToDate(p.id,y-1,months.filter(m=>!cut||m<=cut.m));
+  // last year to the same date: use day-level when possible
+  let lyS=null;if(cut){const c=cumSeries(p.id,y-1,months);if(c){let idx=-1;for(const m of months){if(m<cut.m)idx+=dim(y-1,m);else if(m===cut.m){idx+=Math.min(dim(y-1,m),TODAY.d);break}}const pt=idx<0?[0,0]:c.pts.find(q=>q[0]===idx);lyS=pt?.[1]??null}}else lyS=sumPer(pYear(p.id,y-1),months);
+  if(cut&&cut.m<months[0]){html+=`<div class="tile"><div class="t"><i class="dot" style="background:${p.color}"></i>${esc(p.name)}</div><div class="s">The ${y} growing season starts in April.</div></div>`;return}
+  const dc=decileOf(t,dist);
+  // own-record decile
+  const own=[];for(const k in S.rain){const d=S.rain[k];if(d.prop!==p.id||d.year===y)continue;const v=cut?sumToDate(pYear(p.id,d.year),months,cut):sumPer(pYear(p.id,d.year),months);if(v!=null)own.push(v)}
+  const dOwn=own.length>=10?decileOf(t,own.sort((a,b)=>a-b)):null;
+  if(!head&&t!=null)head={p,t,dc};
+  html+=`<div class="tile"><div class="t"><i class="dot" style="background:${esc(p.color)}"></i>${esc(p.name)}</div>
+   <div class="n">${f1(t)}<span style="font-size:.45em;font-weight:600"> mm</span>${decBadge(dc)}</div>
+   <div class="s">${t==null?'A month in this period has no record.':`${cut?'To '+TODAY.d+' '+MN[TODAY.m-1]:'Full '+(S.per==='gsr'?'season':'year')} · ${dc?`Culcairn decile ${dc}, ${decWord(dc)}`:''}`}
+   ${t!=null&&med?`<br>${f1(t/med*100)}% of Culcairn median (${f1(med)} mm)`:''}
+   ${t!=null&&lyS!=null?`<br>${t>=lyS?'+':''}${f1(t-lyS)} mm on ${y-1} at the same point (${f1(lyS)} mm)`:''}
+   ${dOwn?`<br>Decile ${dOwn} against this gauge's own ${own.length} years`:''}</div></div>`});
+ const by=bomYear(y);if(by){const v=cut?sumToDate(by,months,cut):sumPer(by,months);if(v!=null)html+=`<div class="tile"><div class="t"><i class="dot" style="background:var(--acc)"></i>Culcairn BOM ${y}</div><div class="n">${f1(v)}<span style="font-size:.45em;font-weight:600"> mm</span>${decBadge(decileOf(v,dist))}</div></div>`}
+ $('tiles').innerHTML=html;
+ const pl=S.per==='gsr'?'growing season':'year';
+ $('headline').textContent=head?`${y}${cut?' so far':''}: ${f1(head.t)} mm at ${head.p.name}${head.dc?`, decile ${head.dc}`:''}`:'Gunnadoo rain chart';
+ $('lede').textContent=head?`That's ${/^a/.test(decWord(head.dc))?'an':'a'} ${decWord(head.dc)} ${pl} against Culcairn's ${dist.length} recorded ${cut?'starts to the same date':'years'} since 1912.`:'Gauge readings for every block, with running totals and deciles against the Culcairn BOM record back to 1912.';
+}
+
+// ---------- monthly chart ----------
+function drawMonths(){const svg=$('monChart'),months=PER(),y=S.year;const h=innerWidth<600?240:300;const w=svgSize(svg,h);const m={l:44,r:10,t:12,b:28};
+ const sp=shownProps();const medM=months.map(mm=>{const d=[];for(const yy of bomYears()){const v=bomYear(yy)[mm-1];if(v!=null)d.push(v)}d.sort((a,b)=>a-b);return q(d,.5)});
+ const vals=sp.map(p=>months.map(mm=>pMonth(p.id,y,mm)));let max=Math.max(10,...medM,...vals.flat().filter(v=>v!=null));max=niceMax(max*1.05);
+ const Y=v=>h-m.b-(h-m.t-m.b)*v/max;const cw=(w-m.l-m.r)/months.length;const bw=Math.min(28,(cw*.78)/Math.max(1,sp.length));
+ let g=yAxis(h,m,max,w);
+ months.forEach((mm,k)=>{const x0=m.l+cw*k+cw/2-bw*sp.length/2;g+=`<text x="${m.l+cw*k+cw/2}" y="${h-8}" text-anchor="middle">${w<520?MN[mm-1][0]:MN[mm-1]}</text>`;
+  sp.forEach((p,j)=>{const v=vals[j][k];if(v==null)return;g+=`<rect x="${x0+j*bw+1}" y="${Y(v)}" width="${bw-2}" height="${Y(0)-Y(v)}" rx="2" fill="${esc(p.color)}"><title>${esc(p.name)} ${MN[mm-1]} ${y}: ${f1(v)} mm</title></rect>`});
+  const md=medM[k];if(md!=null)g+=`<line x1="${m.l+cw*k+cw*.12}" x2="${m.l+cw*(k+1)-cw*.12}" y1="${Y(md)}" y2="${Y(md)}" stroke="var(--acc)" stroke-width="3"><title>Culcairn median ${MN[mm-1]}: ${f1(md)} mm</title></line>`});
+ svg.innerHTML=g;
+ $('monKey').innerHTML=sp.map(p=>`<span><i class="sw" style="background:${esc(p.color)}"></i>${esc(p.name)}</span>`).join('')+`<span><i class="sw" style="background:var(--acc);height:3px"></i>Culcairn median</span>`;
+ $('monTitle').textContent=`Month by month, ${y}`;
+ // table with running totals
+ let t=`<thead><tr><th>Month</th>${sp.map(p=>`<th>${esc(p.name)}</th><th>Running</th>`).join('')}<th>Culcairn median</th></tr></thead><tbody>`;
+ const run=sp.map(()=>0);
+ months.forEach((mm,k)=>{t+=`<tr><td>${MN[mm-1]}</td>`;sp.forEach((p,j)=>{const v=vals[j][k];if(v==null)run[j]=null;else if(run[j]!=null)run[j]+=v;t+=`<td>${f1(v)}</td><td>${f1(run[j])}</td>`});t+=`<td>${f1(medM[k])}</td></tr>`});
+ $('monTable').innerHTML=t+'</tbody>';
+}
+
+// ---------- history ----------
+function drawHist(){const months=PER(),svg=$('histChart');const sp=shownProps();const dist=bomDist(months,null);
+ const ys=new Set();for(const k in S.rain){const d=S.rain[k];if(sp.some(p=>p.id===d.prop))ys.add(d.year)}
+ const years=[...ys].sort((a,b)=>a-b);const h=innerWidth<600?240:300;const w=svgSize(svg,h);const m={l:44,r:10,t:12,b:28};
+ const cut=cutoff(TODAY.y);
+ const rows=years.map(y=>({y,v:sp.map(p=>{const arr=pYear(p.id,y);return y===TODAY.y?pToDate(p.id,y,months):sumPer(arr,months)}),b:(()=>{const by=bomYear(y);return by?sumPer(by,months):null})()}));
+ if(!years.length){svg.innerHTML='';svg.setAttribute('height',0);$('histTable').className='';$('histTable').innerHTML=`<tbody><tr><td class="empty" style="white-space:normal">No years recorded yet. Import an old rain chart below to fill this in.</td></tr></tbody>`;$('decKey').innerHTML='';return}
+ $('histTable').className='stack';let max=Math.max(q(dist,.9)||0,...rows.flatMap(r=>[...r.v,r.b]).filter(v=>v!=null));max=niceMax(max*1.05);const Y=v=>h-m.b-(h-m.t-m.b)*v/max;
+ const cw=(w-m.l-m.r)/years.length;const bw=Math.max(2,Math.min(26,cw*.8/sp.length));let g=yAxis(h,m,max,w);
+ [['.1','D1'],['.5','median'],['.9','D9']].forEach(([p,l])=>{const v=q(dist,+p);g+=`<line x1="${m.l}" x2="${w-m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--deep)" stroke-dasharray="4 4" opacity=".6"/><text x="${w-m.r}" y="${Y(v)-4}" text-anchor="end">Culcairn ${l} ${Math.round(v)}</text>`});
+ const step=Math.ceil(years.length/(w/48));
+ rows.forEach((r,k)=>{const x0=m.l+cw*k+cw/2-bw*sp.length/2;if(k%step===0)g+=`<text x="${m.l+cw*k+cw/2}" y="${h-8}" text-anchor="middle">${r.y}</text>`;
+  r.v.forEach((v,j)=>{if(v==null)return;const dc=r.y===TODAY.y?null:decileOf(v,dist);g+=`<rect x="${x0+j*bw+.5}" y="${Y(v)}" width="${bw-1}" height="${Y(0)-Y(v)}" rx="2" fill="${dc?DECC[dc-1]:'var(--mute)'}" ${sp.length>1?`stroke="${esc(sp[j].color)}" stroke-width="2"`:''}><title>${esc(sp[j].name)} ${r.y}: ${f1(v)} mm${dc?' · decile '+dc:' (so far)'}</title></rect>`});
+  if(r.b!=null)g+=`<circle cx="${m.l+cw*k+cw/2}" cy="${Y(r.b)}" r="3.5" fill="var(--acc)"><title>Culcairn ${r.y}: ${f1(r.b)} mm</title></circle>`});
+ svg.innerHTML=g;
+ $('decKey').innerHTML=DECC.map((c,i)=>`<span><i class="sw" style="background:${c}"></i>${i+1}</span>`).join('')+`<span><i class="sw" style="background:var(--mute)"></i>this year so far</span><span><i class="dot" style="background:var(--acc)"></i>Culcairn BOM</span>`;
+ let t=`<thead><tr><th>Year</th>${sp.map(p=>`<th>${esc(p.name)}</th><th>Decile</th>`).join('')}<th>Culcairn BOM</th></tr></thead><tbody>`;
+ [...rows].reverse().forEach(r=>{t+=`<tr><td>${r.y}${r.y===TODAY.y?' (so far)':''}</td>`;r.v.forEach(v=>{const dc=r.y===TODAY.y?decileOf(v,bomDist(months,cut)):decileOf(v,dist);t+=`<td>${f1(v)}</td><td>${dc?decBadge(dc).replace('margin-left:8px',''):'—'}</td>`});t+=`<td>${f1(r.b)}</td></tr>`});
+ $('histTable').innerHTML=t+'</tbody>';
+}
+
+// ---------- entry list + monthly grid ----------
+function curEntryProp(){return $('eProp').value}
+function drawEntries(){const p=curEntryProp(),y=+($('eDate').value||todayStr).slice(0,4);const d=docOf(p,y);const name=S.props[p]?.name||'';
+ $('listTitle').textContent=name?`${name} readings, ${y}`:'Readings';
+ const ks=Object.keys(d?.days||{}).sort();let run=0;const rows=ks.map(k=>{run+=+d.days[k]||0;return {k,v:+d.days[k],run}}).reverse();
+ $('entryTable').innerHTML=rows.length?`<thead><tr><th>Date</th><th>mm</th><th>Running</th><th></th></tr></thead><tbody>${rows.map(r=>`<tr><td>${+r.k.slice(2)} ${MN[+r.k.slice(0,2)-1]}</td><td>${f1(r.v)}</td><td>${f1(r.run)}</td><td><button data-del="${r.k}" aria-label="Delete ${+r.k.slice(2)} ${MN[+r.k.slice(0,2)-1]}">Delete</button></td></tr>`).join('')}</tbody>`:`<tbody><tr><td style="color:var(--mute)">No daily readings for ${y} yet.</td></tr></tbody>`;
+ if(!$('mGrid').contains(document.activeElement)||$('mGrid').dataset.k!==p+'_'+y){$('mGrid').dataset.k=p+'_'+y;$('mGrid').innerHTML=MN.map((n,i)=>{const mv=d?.months?.[i+1];const val=mv===null?'-':typeof mv==='number'?mv:'';return `<label>${n} ${y}<input id="mg${i+1}" inputmode="decimal" value="${esc(val)}" placeholder="${d&&d.months?.[i+1]==null&&d.months?.[i+1]!==null?f1(pMonth(p,y,i+1)??0):''}"></label>`}).join('')}
+}
+
+// ---------- selectors ----------
+function fillSelects(){const pl=propsList();
+ const years=new Set([TODAY.y]);for(const k in S.rain)years.add(S.rain[k].year);bomYears().forEach(y=>{if(y>=TODAY.y-10)years.add(y)});
+ const ys=[...years].sort((a,b)=>b-a);
+ $('selYear').innerHTML=ys.map(y=>`<option value="${y}" ${y===S.year?'selected':''}>${y}</option>`).join('');
+ $('selProp').innerHTML=`<option value="all">All gauges</option>`+pl.map(p=>`<option value="${esc(p.id)}" ${p.id===S.prop?'selected':''}>${esc(p.name)}</option>`).join('');
+ if(S.prop!=='all'&&!S.props[S.prop]){S.prop='all';$('selProp').value='all'}
+ const ep=$('eProp').value;$('eProp').innerHTML=pl.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');if(S.props[ep])$('eProp').value=ep;
+ const it=iPick;$('iTarget').innerHTML=pl.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')+`<option value="__bom">Culcairn BOM (comparison site)</option>`;if(it&&(it==='__bom'||S.props[it]))$('iTarget').value=it;
+ if(!$('propList').contains(document.activeElement))$('propList').innerHTML=pl.length?pl.map(p=>`<div class="prow"><input type="color" value="${esc(p.color)}" data-col="${esc(p.id)}" aria-label="Colour for ${esc(p.name)}"><input value="${esc(p.name)}" data-name="${esc(p.id)}" aria-label="Name" maxlength="60"><button data-rm="${esc(p.id)}">Remove</button></div>`).join(''):`<div class="empty">No gauges yet. Add your first one below.</div>`;
+}
+function render(){fillSelects();drawCum();drawTiles();drawMonths();drawHist();drawEntries();
+ const can=ready&&canWork&&propsList().length>0;['eSave','mSave'].forEach(i=>$(i).disabled=!can);document.querySelectorAll('[data-rm]').forEach(b=>b.hidden=!isAdm)}
+
+// ---------- writes ----------
+async function putRain(p,y,doc){const key=p+'_'+y;S.rain[key]=doc;if(db)await db.doc('records/'+key).set(doc)}
+function cloneDoc(p,y){const d=docOf(p,y);return {prop:p,year:y,days:{...(d?.days||{})},months:{...(d?.months||{})}}}
+function status(t){$('status').textContent=t||''}
+
+// ---------- events ----------
+$('selYear').onchange=e=>{S.year=+e.target.value;render()};
+$('selProp').onchange=e=>{S.prop=e.target.value;render()};
+$('perCal').onclick=()=>{S.per='cal';$('perCal').setAttribute('aria-pressed','true');$('perGsr').setAttribute('aria-pressed','false');render()};
+$('perGsr').onclick=()=>{S.per='gsr';$('perGsr').setAttribute('aria-pressed','true');$('perCal').setAttribute('aria-pressed','false');render()};
+$('eDate').value=todayStr;$('eDate').max=todayStr;
+$('eDate').onchange=drawEntries;$('eProp').onchange=drawEntries;
+$('entryForm').addEventListener('submit',async e=>{e.preventDefault();const p=curEntryProp(),ds=$('eDate').value,mm=parseFloat($('eMm').value);
+ if(!p||!ds||!(mm>=0)){$('eMsg').textContent='Need a date, a gauge and a rain amount.';return}
+ const [y,mo,d]=ds.split('-').map(Number);const doc=cloneDoc(p,y);doc.days[pad(mo)+pad(d)]=Math.round(mm*10)/10;
+ if(typeof doc.months[mo]==='number'||doc.months[mo]===null)delete doc.months[mo];
+ $('eSave').disabled=true;try{await putRain(p,y,doc);$('eMsg').textContent=`Saved ${f1(mm)} mm for ${d} ${MN[mo-1]} at ${S.props[p].name}.`;$('eMm').value='';if(y!==S.year){S.year=y}render()}catch(err){$('eMsg').textContent='Could not save: '+(err?.message||err)}finally{$('eSave').disabled=false}});
+$('entryTable').addEventListener('click',async e=>{const k=e.target.dataset?.del;if(!k)return;const b=e.target;if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Sure?';setTimeout(()=>{b.dataset.sure='';b.textContent='Delete'},3000);return}
+ const p=curEntryProp(),y=+$('eDate').value.slice(0,4);const doc=cloneDoc(p,y);delete doc.days[k];try{await putRain(p,y,doc);render()}catch(err){$('eMsg').textContent='Could not delete: '+(err?.message||err)}});
+$('mSave').onclick=async()=>{const p=curEntryProp(),y=+$('eDate').value.slice(0,4);const doc=cloneDoc(p,y);let bad=0;
+ for(let i=1;i<=12;i++){const raw=$('mg'+i).value.trim();if(raw==='')delete doc.months[i];else if(raw==='-')doc.months[i]=null;else{const v=parseFloat(raw.replace(',', '.'));if(v>=0)doc.months[i]=Math.round(v*10)/10;else bad++}}
+ if(bad){$('mMsg').textContent='Some months are not numbers. Use a number, "-" or leave blank.';return}
+ try{await putRain(p,y,doc);$('mMsg').textContent=`Saved monthly totals for ${S.props[p].name} ${y}.`;render()}catch(err){$('mMsg').textContent='Could not save: '+(err?.message||err)}};
+
+$('addProp').addEventListener('submit',async e=>{e.preventDefault();const n=$('pName').value.trim();if(!n)return;if(!ready||!canWork){$('pMsg').textContent=canWork?'Still loading the farm record, try again in a moment.':'Only staff and admins can add gauges.';return}
+ const id='p'+Date.now().toString(36);const order=propsList().length;const p={name:n.slice(0,60),color:PAL[order%PAL.length],order};S.props[id]=p;
+ try{if(db)await db.doc('props/'+id).set(p);$('pName').value='';$('pMsg').textContent=`Added ${n}.`;$('eProp').value=id;render();$('eProp').value=id;drawEntries()}catch(err){$('pMsg').textContent='Could not add: '+(err?.message||err)}});
+$('propList').addEventListener('change',async e=>{const id=e.target.dataset.name||e.target.dataset.col;if(!id||!S.props[id])return;const p={...S.props[id]};
+ if(e.target.dataset.name){const v=e.target.value.trim();if(!v)return;p.name=v.slice(0,60)}else p.color=e.target.value;S.props[id]=p;try{if(db)await db.doc('props/'+id).set(p);render()}catch(err){$('pMsg').textContent='Could not save: '+(err?.message||err)}});
+$('propList').addEventListener('click',async e=>{const id=e.target.dataset.rm;if(!id)return;const b=e.target;const n=Object.values(S.rain).filter(d=>d.prop===id).length;
+ if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent=n?`Delete with ${n} yr${n>1?'s':''} of rain?`:'Sure?';setTimeout(()=>{b.dataset.sure='';b.textContent='Remove'},4000);return}
+ try{for(const k of Object.keys(S.rain))if(S.rain[k].prop===id){delete S.rain[k];if(db)await db.doc('records/'+k).delete()}delete S.props[id];if(db)await db.doc('props/'+id).delete();render()}catch(err){$('pMsg').textContent='Could not remove: '+(err?.message||err)}});
+
+// ---------- import ----------
+let pending=null,iPick=null;
+function splitLine(l){if(l.includes('\t'))return l.split('\t');if(l.includes(','))return l.split(',');return l.trim().split(/\s+/)}
+function parseDate(s){s=s.trim().replace(/"/g,'');let m=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);if(m)return [+m[1],+m[2],+m[3]];m=s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})$/);if(m){let y=+m[3];if(y<100)y+=y>50?1900:2000;return [y,+m[2],+m[1]]}return null}
+const num=s=>{s=String(s??'').trim().replace(/"/g,'');if(s===''||s==='-')return undefined;const v=parseFloat(s);return isNaN(v)?undefined:v};
+function parseImport(text){const lines=text.split(/\r?\n/).map(l=>l.trim()).filter(Boolean);if(!lines.length)return {err:'Nothing to import.'};
+ const head=splitLine(lines[0]).map(c=>c.replace(/"/g,'').trim().toLowerCase());const out={days:[],months:[],named:false};let body=lines.slice(1);
+ const idx=w=>head.findIndex(h=>h.includes(w));
+ if(idx('product code')>=0&&idx('rainfall amount')>=0){const iy=idx('year'),im=idx('month'),id=idx('day'),iv=idx('rainfall amount');out.kind='BOM daily';
+  body.forEach(l=>{const c=splitLine(l);const v=num(c[iv]);if(v===undefined)return;out.days.push({y:+c[iy],m:+c[im],d:+c[id],v})})}
+ else if(idx('product code')>=0&&idx('monthly precipitation')>=0){const iy=idx('year'),im=idx('month'),iv=idx('monthly precipitation');out.kind='BOM monthly';
+  body.forEach(l=>{const c=splitLine(l);const v=num(c[iv]);if(v===undefined)return;out.months.push({y:+c[iy],m:+c[im],v})})}
+ else if(idx('jan')>=0&&idx('feb')>=0){out.kind='Monthly chart';const cols=MN.map(n=>head.findIndex(h=>h.startsWith(n.toLowerCase())));
+  body.forEach(l=>{const c=splitLine(l);const y=parseInt(c[0]);if(!(y>1800&&y<2200))return;cols.forEach((ci,i)=>{if(ci<0)return;const raw=(c[ci]??'').trim();const v=num(raw);if(v===undefined){if(y<TODAY.y||(y===TODAY.y&&i+1<TODAY.m))out.months.push({y,m:i+1,v:null});return}out.months.push({y,m:i+1,v})})})}
+ else{let rows=lines;const hasHead=!parseDate(splitLine(lines[0])[0]);if(hasHead)rows=body;const ip=hasHead?head.findIndex(h=>/prop|gauge|paddock|site|block/.test(h)):-1;
+  let iv=hasHead?head.findIndex(h=>/mm|rain|amount|fall/.test(h)):-1;if(iv<0)iv=ip===1?2:1;out.kind='Daily readings';out.named=ip>=0;
+  rows.forEach(l=>{const c=splitLine(l);const d=parseDate(c[0]||'');const v=num(c[iv]);if(!d||v===undefined)return;out.days.push({y:d[0],m:d[1],d:d[2],v,p:ip>=0?(c[ip]||'').replace(/"/g,'').trim():null})})}
+ const bad=[...out.days,...out.months].filter(r=>!(r.m>=1&&r.m<=12)||(r.d&&!(r.d>=1&&r.d<=31))||(r.v!=null&&(r.v<0||r.v>2000)));
+ if(bad.length)return {err:`${bad.length} rows have a bad date or amount (first: ${bad[0].y}-${bad[0].m}${bad[0].d?'-'+bad[0].d:''}). Fix those and check again.`};
+ if(!out.days.length&&!out.months.length)return {err:'No readings found. Check the header row matches one of the formats above.'};
+ return out}
+$('iFile').onchange=async e=>{const f=e.target.files?.[0];if(!f)return;$('iText').value=await f.text();check()};
+function check(){pending=null;$('iGo').disabled=true;const r=parseImport($('iText').value);if(r.err){$('iMsg').textContent=r.err;return}
+ const target=$('iTarget').value;if(!target){$('iMsg').textContent='Add a gauge first, under “Properties and gauges”.';return}
+ if(target==='__bom'&&r.days.length&&!r.months.length){$('iMsg').textContent='The Culcairn comparison takes monthly totals. Use a BOM monthly CSV or a monthly chart.';return}
+ const ys=[...new Set([...r.days,...r.months].map(x=>x.y))].sort((a,b)=>a-b);
+ const names=r.named?[...new Set(r.days.map(x=>x.p).filter(Boolean))]:[];
+ const tName=target==='__bom'?'Culcairn BOM':S.props[target]?.name;
+ $('iMsg').textContent=`${r.kind}: ${r.days.length} daily and ${r.months.length} monthly values, ${ys[0]}–${ys.at(-1)} (${ys.length} year${ys.length>1?'s':''}) into ${names.length?'gauges '+names.join(', ')+' (new names get created)':tName}. Matching days and months are overwritten.`;
+ pending={...r,target};$('iGo').disabled=!(ready&&canWork)}
+$('iCheck').onclick=check;$('iTarget').onchange=()=>{iPick=$('iTarget').value;if($('iText').value.trim())check()};
+$('iGo').onclick=async()=>{if(!pending)return;const r=pending;$('iGo').disabled=true;$('iMsg').textContent='Importing…';
+ try{if(r.target==='__bom'){const by={};r.months.forEach(x=>{(by[x.y]??=(S.bom[x.y]?.months?[...S.bom[x.y].months]:Array(12).fill(null)))[x.m-1]=x.v});
+   for(const y in by){S.bom[y]={year:+y,months:by[y]};if(db)await db.doc('bom/'+y).set(S.bom[y])}}
+  else{const byName={};for(const p of propsList())byName[p.name.toLowerCase()]=p.id;
+   const docs={};const get=(p,y)=>docs[p+'_'+y]??=cloneDoc(p,y);
+   for(const x of r.days){let p=r.target;if(r.named&&x.p){p=byName[x.p.toLowerCase()];if(!p){p='p'+Date.now().toString(36)+Object.keys(byName).length;const order=propsList().length;S.props[p]={name:x.p.slice(0,60),color:PAL[order%PAL.length],order};byName[x.p.toLowerCase()]=p;if(db)await db.doc('props/'+p).set(S.props[p])}}
+    const d=get(p,x.y);d.days[pad(x.m)+pad(x.d)]=Math.round(x.v*10)/10}
+   for(const x of r.months){const d=get(r.target,x.y);d.months[x.m]=x.v==null?null:Math.round(x.v*10)/10}
+   for(const k in docs){const d=docs[k];await putRain(d.prop,d.year,d)}}
+  $('iMsg').textContent='Imported. Charts updated.';pending=null;render()}catch(err){$('iMsg').textContent='Import stopped: '+(err?.message||err)+'. Anything before the error was saved.'}};
+
+// ---------- export ----------
+async function copyOut(t){$('xText').value=t;try{await navigator.clipboard.writeText(t);status('Copied to clipboard.');setTimeout(()=>status(''),2500)}catch{$('xText').select();status('Select-all and copy from the box below.')}}
+$('xDaily').onclick=()=>{let t='Date,Property,mm\n';Object.values(S.rain).sort((a,b)=>a.year-b.year).forEach(d=>{const n=(S.props[d.prop]?.name||d.prop).replace(/,/g,' ');Object.keys(d.days||{}).sort().forEach(k=>{t+=`${+k.slice(2)}/${+k.slice(0,2)}/${d.year},${n},${d.days[k]}\n`})});copyOut(t)};
+$('xMonthly').onclick=()=>{let t='';shownProps().forEach(p=>{t+=`${p.name}\nYear,${MN.join(',')},Total\n`;const ys=Object.values(S.rain).filter(d=>d.prop===p.id).map(d=>d.year).sort((a,b)=>a-b);ys.forEach(y=>{const a=pYear(p.id,y);t+=`${y},${a.map(v=>v==null?'':Math.round(v*10)/10).join(',')},${f1(sumPer(a,[1,2,3,4,5,6,7,8,9,10,11,12])).replace(/,/g,'').replace('—','')}\n`});t+='\n'});copyOut(t)};
+
+// ---------- boot ----------
+let rT;const ro=new ResizeObserver(()=>{clearTimeout(rT);rT=setTimeout(()=>{drawCum();drawMonths();drawHist()},120)});ro.observe(document.querySelector('main'));
+render();status('Loading the rain record…');
+const timer=setTimeout(()=>{if(!ready)status('Still loading the rain record…')},10000);
+(async()=>{me=await requireMember();isAdm=me.role==='admin';canWork=me.role!=='family';
+ if(!canWork){$('enter').hidden=true;$('properties').hidden=true;$('impWrap').hidden=true}
+ db=makeDb('rain_');
+ const got={props:false,rain:false,bom:false};const done=k=>{got[k]=true;if(got.props&&got.rain&&got.bom&&!ready){ready=true;clearTimeout(timer);status('');if(pending)$('iGo').disabled=!canWork}};
+ const err=e=>{clearTimeout(timer);status('Couldn’t load the rain record ('+(e?.code||'error')+').')};
+ db.collection('props').onSnapshot(s=>{S.props={};s.docs.forEach(d=>S.props[d.id]=d.data());done('props');render()},err);
+ db.collection('records').onSnapshot(s=>{S.rain={};s.docs.forEach(d=>S.rain[d.id]=d.data());done('rain');render()},err);
+ db.collection('bom').onSnapshot(s=>{S.bom={};s.docs.forEach(d=>S.bom[d.id]=d.data());done('bom');render()},err);
+})();
+}
+</script>
+</body>
+</html>

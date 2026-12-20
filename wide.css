@@ -1,0 +1,33 @@
+/* Gunnadoo Command Centre – shared screen-size scaling and brighter colours.
+   Loaded by every app after its own styles. Phones are unchanged; iPads and computers
+   get everything a bit bigger and the pages use more of the screen width. */
+
+/* ---- bigger screens: scale up and widen ---- */
+@media (min-width: 900px) {
+  html { zoom: 1.1; }
+  body > main, .wrap, .band-in { max-width: 1240px !important; }
+  .bar form { max-width: 1240px !important; }
+}
+@media (min-width: 1300px) {
+  html { zoom: 1.2; }
+  body > main, .wrap, .band-in { max-width: 1400px !important; }
+  .bar form { max-width: 1400px !important; }
+}
+/* the map page fills the screen itself */
+html.nozoom { zoom: 1 !important; }
+
+/* ---- brighter colours (light mode only; dark mode keeps its own) ---- */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --brand: #0fa89e; --brand-dark: #0a8078; --brand-soft: #d6f5f1;
+    --bg: #f2faf6; --line: #cfe6dc; --row: #f1fbf7;
+    --accent: #1b9e55; --good: #1f9e47; --ok: #1f9e47; --warn: #d98200; --bad: #d9362a; --danger: #d9362a;
+    --ac: #c77d00; --mut: #5f6a5e; --bd: #e2d6b0;
+  }
+}
+:root[data-theme="light"] {
+  --brand: #0fa89e; --brand-dark: #0a8078; --brand-soft: #d6f5f1;
+  --bg: #f2faf6; --line: #cfe6dc; --row: #f1fbf7;
+  --accent: #1b9e55; --good: #1f9e47; --ok: #1f9e47; --warn: #d98200; --bad: #d9362a; --danger: #d9362a;
+  --ac: #c77d00; --mut: #5f6a5e; --bd: #e2d6b0;
+}

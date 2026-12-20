@@ -1,8 +1,8 @@
 // Gunnadoo Command Centre — main app.
 // Uses Firebase Auth (logins) + Cloud Firestore (data). No build step needed.
-import { firebaseConfig, OWNER_EMAILS, OWNER_NAMES } from "./firebase-config.js?v=202612192359";
+import { firebaseConfig, OWNER_EMAILS, OWNER_NAMES } from "./firebase-config.js?v=202612200003";
 // Auto-update: if a newer version of the site has been published, reload once to get it.
-const BUILD = "202612192359";
+const BUILD = "202612200003";
 (async () => {
   try {
     if (navigator.onLine === false) return;
@@ -22,7 +22,7 @@ import {
   query, where, orderBy, serverTimestamp, writeBatch
 } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 
-import { loadFarm, grain, workshop, spray, today } from "./farmdata.js?v=202612192359";
+import { loadFarm, grain, workshop, spray, today } from "./farmdata.js?v=202612200003";
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 let db, memOnly = false;
@@ -233,11 +233,11 @@ function drawForecast(old) {
   const f1 = (v) => v == null ? "–" : (Math.round(v * 10) / 10).toString();
   const day = (t, i) => i === 0 ? "Today" : new Date(t + "T12:00:00").toLocaleDateString("en-AU", { weekday: "short" });
   const rainRow = (arr) => arr ? arr.map((v) => `<td class="wxr">${v == null ? "–" : v < 0.05 ? "0" : f1(v)}</td>`).join("") : "";
-  const cols = d.time.map((t, i) => `<td><div class="wxd">${day(t, i)}</div><div class="muted" style="font-size:12px">${new Date(t + "T12:00:00").getDate()}/${new Date(t + "T12:00:00").getMonth() + 1}</div><div style="font-size:20px">${WX_ICON(d.weather_code && d.weather_code[i])}</div></td>`).join("");
+  const cols = d.time.map((t, i) => `<td><div class="wxd">${day(t, i)}</div><div class="muted wxdt">${new Date(t + "T12:00:00").getDate()}/${new Date(t + "T12:00:00").getMonth() + 1}</div><div class="wxi">${WX_ICON(d.weather_code && d.weather_code[i])}</div></td>`).join("");
   const row = (label, f) => `<tr><th>${label}</th>${d.time.map((t, i) => `<td>${f(i)}</td>`).join("")}</tr>`;
   const sel = wxModel === "all" ? WX_MODELS.filter(([m]) => WX.rain[m]) : [[wxModel, (WX_MODELS.find(([m]) => m === wxModel) || [, "Best"])[1]]];
   box.innerHTML = `<div class="card wxcard">
-    <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:baseline"><b style="font-size:1.1rem">🌦️ 7-day forecast${WX.loc && WX.loc.name ? " · " + esc(WX.loc.name) : ""}</b><span class="muted" style="font-size:12px">${old ? "updating… " : ""}updated ${new Date(WX.at).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" })}</span></div>
+    <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:baseline"><b class="wxh">🌦️ 7-day forecast${WX.loc && WX.loc.name ? " · " + esc(WX.loc.name) : ""}</b><span class="muted" style="font-size:12px">${old ? "updating… " : ""}updated ${new Date(WX.at).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" })}</span></div>
     <div style="overflow-x:auto"><table class="wxt"><tr><th></th>${cols}</tr>
     ${row("Max", (i) => `<b style="color:#c0392b">${d.temperature_2m_max[i] != null ? Math.round(d.temperature_2m_max[i]) + "°" : "–"}</b>`)}
     ${row("Min", (i) => `<b style="color:#1565c0">${d.temperature_2m_min[i] != null ? Math.round(d.temperature_2m_min[i]) + "°" : "–"}</b>`)}

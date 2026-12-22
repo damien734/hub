@@ -52,7 +52,7 @@ button:hover{background:#225955}
 .lm-icon span{display:block;width:22px;height:22px;line-height:22px;text-align:center;font-size:14px;background:rgba(255,255,255,.9);border-radius:50%;box-shadow:0 1px 3px rgba(0,0,0,.5)}
 @media (max-width:600px){header h1{font-size:16px}.controls{justify-content:stretch}#padSelect{flex:1 1 100%;min-width:0}.controls button,#seasonSel{flex:1;font-size:14px;padding:8px 6px}}
 </style>
-<link rel="stylesheet" href="wide.css?v=202612202235">
+<link rel="stylesheet" href="wide.css?v=202612220104">
 </head><body>
 <header>
   <h1><a href="./" title="Back to the Command Centre">←</a>Paddock Maps</h1>
@@ -72,7 +72,7 @@ button:hover{background:#225955}
 <div id="msg" class="hide"></div>
 
 <script type="module">
-import {requireMember,makeDb} from "./core.js?v=202612202235";
+import {requireMember,makeDb} from "./core.js?v=202612220104";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmt=(n,d=2)=>Number(n).toLocaleString("en-AU",{minimumFractionDigits:d,maximumFractionDigits:d});

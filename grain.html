@@ -72,7 +72,7 @@ body.staff .staffnote{display:inline!important}
 .cr-Canola{background:#fff6c4}.cr-Wheat{background:#e2f2da}.cr-Barley{background:#dbeaf7}.cr-FabaBeans{background:#eadff5}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .cr-Canola{background:#3f3b1a}:root:not([data-theme="light"]) .cr-Wheat{background:#243a22}:root:not([data-theme="light"]) .cr-Barley{background:#1f3347}:root:not([data-theme="light"]) .cr-FabaBeans{background:#382a49}}
 :root[data-theme="dark"] .cr-Canola{background:#3f3b1a}:root[data-theme="dark"] .cr-Wheat{background:#243a22}:root[data-theme="dark"] .cr-Barley{background:#1f3347}:root[data-theme="dark"] .cr-FabaBeans{background:#382a49}
-</style><link rel="stylesheet" href="wide.css?v=202612202235">
+</style><link rel="stylesheet" href="wide.css?v=202612220104">
 </head><body><main>
 <a class="hublink" href="./">← Command Centre</a>
 <h1>🌾 Harvest Grain Tracker <span id="who" class="tag"></span></h1>
@@ -280,7 +280,7 @@ body.staff .staffnote{display:inline!important}
 </section>
 </main>
 <script type="module">
-import {requireMember,makeDb,downloads,getScanner} from "./core.js?v=202612202235";
+import {requireMember,makeDb,downloads,getScanner} from "./core.js?v=202612220104";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const fmt=(n,d=2)=>Number(n).toLocaleString("en-AU",{minimumFractionDigits:d,maximumFractionDigits:d});
